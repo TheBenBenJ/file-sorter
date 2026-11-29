@@ -24,6 +24,18 @@ class FallbackTest(unittest.TestCase):
             self.assertEqual(models.cloud_attribution(decisions[0])["engine"], "codex")
             codex.assert_called_once_with(items, question)
 
+    def test_codex_primary_uses_compatible_fallback(self):
+        with (
+            patch.object(models, "ENGINE", "codex"),
+            patch.dict(models.os.environ, {"AI_PROVIDER": "claude"}),
+            patch.object(models, "ask_codex", side_effect=RuntimeError("usage limit reached")) as codex,
+            patch.object(models, "ask_claude", return_value=[{"fichier": "example.pdf"}]) as claude,
+        ):
+            decisions = models.ask_cloud([], object())
+        codex.assert_called_once()
+        claude.assert_called_once()
+        self.assertEqual(models.cloud_attribution(decisions[0])["engine"], "claude")
+
     def test_non_quota_failure_does_not_retry(self):
         with (
             patch.object(models, "ENGINE", "claude"),

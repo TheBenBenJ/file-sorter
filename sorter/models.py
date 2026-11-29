@@ -15,11 +15,14 @@ import urllib.request
 from sorter import activity
 from sorter.config import (
     AGY,
+    AGY_AI,
     AGY_MODEL,
     ATTACH_INBOX,
     CHROME_INBOXES,
     CLAUDE,
+    CLAUDE_AI,
     CLOUD_AI,
+    CODEX_AI,
     CONVENTION,
     DOWNLOADS,
     DRIVE_INBOX,
@@ -224,7 +227,7 @@ def ask_antigravity(items, question):
     if isinstance(parsed, str):
         parsed = json.loads(re.search(r"\{.*\}", parsed, re.S).group(0))
     return [
-        {key: value for key, value in item.items() if key != "_codex"}
+        {key: value for key, value in item.items() if key != "_fallback_engine"}
         for item in parsed["fichiers"]
         if isinstance(item, dict)
     ]
@@ -263,7 +266,7 @@ def ask_claude(items, question):
     if isinstance(parsed, str):
         parsed = json.loads(re.search(r"\{.*\}", parsed, re.S).group(0))
     return [
-        {key: value for key, value in item.items() if key != "_codex"}
+        {key: value for key, value in item.items() if key != "_fallback_engine"}
         for item in parsed["fichiers"]
         if isinstance(item, dict)
     ]
@@ -309,6 +312,9 @@ def ask_codex(items, question):
             command, capture_output=True, text=True, timeout=900, cwd=folder, stdin=subprocess.DEVNULL
         )
         if result.returncode:
+            error = result.stderr[-1600:]
+            if re.search(r"quota (?:exceeded|reached)|usage[ _]limit|hit your .*limit|rate limit", error, re.I):
+                raise RuntimeError("codex: usage limit reached")
             raise RuntimeError(f"codex failed ({result.returncode})")
         with open(answer_path, encoding="utf-8") as handle:
             return json.load(handle)["fichiers"]
@@ -316,22 +322,26 @@ def ask_codex(items, question):
 
 def ask_cloud(items, question):
     """Classify with the configured provider; retry read-only analysis on an explicit quota error."""
+    providers = {"antigravity": ask_antigravity, "claude": ask_claude, "codex": ask_codex}
     try:
-        return ask_antigravity(items, question) if ENGINE == "antigravity" else ask_claude(items, question)
+        return providers[ENGINE](items, question)
     except RuntimeError as error:
         if not re.search(
             r"quota exceeded|quota reached|usage.limit|limit reached|resource_exhausted|rate limit", str(error), re.I
         ):
             raise
         try:
-            return [{**decision, "_codex": True} for decision in ask_codex(items, question)]
+            compatible = "claude" if os.environ.get("AI_PROVIDER") == "claude" else "antigravity"
+            fallback = compatible if ENGINE == "codex" else "codex"
+            return [{**decision, "_fallback_engine": fallback} for decision in providers[fallback](items, question)]
         except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as fallback_error:
             raise error from fallback_error
 
 
 def cloud_attribution(decision):
     """Record the provider that returned this decision."""
-    return {"engine": "codex", "model": "codex"} if decision.get("_codex") is True else CLOUD_AI
+    providers = {"antigravity": AGY_AI, "claude": CLAUDE_AI, "codex": CODEX_AI}
+    return providers.get(decision.get("_fallback_engine"), CLOUD_AI)
 
 
 def local_call(path, body, timeout=LOCAL_TIMEOUT):

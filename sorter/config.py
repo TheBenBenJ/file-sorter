@@ -124,7 +124,7 @@ def _default_agy():
 
 
 ENGINE = (os.environ.get("FILE_SORTER_ENGINE") or "antigravity").strip().lower()
-if ENGINE not in ("antigravity", "claude"):
+if ENGINE not in ("antigravity", "claude", "codex"):
     ENGINE = "antigravity"
 AGY = os.environ.get("FILE_SORTER_AGY") or _default_agy()
 AGY_MODEL = os.environ.get("FILE_SORTER_AGY_MODEL") or "gemini-3.8-flash-medium"
@@ -136,7 +136,8 @@ SHADOW = os.environ.get("FILE_SORTER_SHADOW") == "1"
 LOCAL_CONTEXT, LOCAL_MARGIN, LOCAL_ANSWER, LOCAL_FILES, LOCAL_TIMEOUT = 16384, 256, 400, 5, 300
 AGY_AI = {"engine": "antigravity", "model": AGY_MODEL}
 CLAUDE_AI = {"engine": "claude", "model": MODEL}
-CLOUD_AI = AGY_AI if ENGINE == "antigravity" else CLAUDE_AI
+CODEX_AI = {"engine": "codex", "model": "codex"}
+CLOUD_AI = {"antigravity": AGY_AI, "claude": CLAUDE_AI, "codex": CODEX_AI}[ENGINE]
 LOCAL_AI = {"engine": "local", "model": LOCAL_MODEL}
 
 MIN_AGE = int(os.environ.get("FILE_SORTER_MIN_AGE", "60"))
