@@ -12,7 +12,6 @@ from datetime import datetime
 from sorter import activity
 from sorter.config import (
     CLEANUP,
-    CLOUD_AI,
     DECISIONS,
     DRIVE,
     DRIVE_RCLONE,
@@ -59,7 +58,7 @@ from sorter.config import (
 from sorter.drive import drive_move, rclone
 from sorter.files import extract, make_action, place, sha
 from sorter.journal import MAC_FINE, public_reason
-from sorter.models import Question, ask, named, unread
+from sorter.models import Question, ask, cloud_attribution, named, unread
 
 REVIEW_SCHEMA = {
     "type": "object",
@@ -842,7 +841,10 @@ class Review:
             ask(items, question, False, "review: ") if items else ([], [], {}, {}, {}, None, [])
         )
         verdicts = judge(
-            {**{p: (d, LOCAL_AI) for p, d in local.items()}, **{p: (d, CLOUD_AI) for p, d in claude.items()}},
+            {
+                **{p: (d, LOCAL_AI) for p, d in local.items()},
+                **{p: (d, cloud_attribution(d)) for p, d in claude.items()},
+            },
             groups,
             copies,
         )

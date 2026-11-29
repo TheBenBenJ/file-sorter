@@ -223,7 +223,11 @@ def ask_antigravity(items, question):
     parsed = data.get("structured_output") or data.get("response") or data.get("result")
     if isinstance(parsed, str):
         parsed = json.loads(re.search(r"\{.*\}", parsed, re.S).group(0))
-    return parsed["fichiers"]
+    return [
+        {key: value for key, value in item.items() if key != "_codex"}
+        for item in parsed["fichiers"]
+        if isinstance(item, dict)
+    ]
 
 
 def ask_claude(items, question):
@@ -258,12 +262,76 @@ def ask_claude(items, question):
     parsed = data.get("structured_output") or data.get("result")
     if isinstance(parsed, str):
         parsed = json.loads(re.search(r"\{.*\}", parsed, re.S).group(0))
-    return parsed["fichiers"]
+    return [
+        {key: value for key, value in item.items() if key != "_codex"}
+        for item in parsed["fichiers"]
+        if isinstance(item, dict)
+    ]
+
+
+def _strict_schema(schema):
+    """Copy a JSON schema and require closed object properties for structured output."""
+    if isinstance(schema, list):
+        return [_strict_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    result = {key: _strict_schema(value) for key, value in schema.items()}
+    if result.get("type") == "object":
+        result["additionalProperties"] = False
+    return result
+
+
+def ask_codex(items, question):
+    """Classify files with Codex read-only after the primary provider reaches its quota."""
+    blocks = _build_cloud_blocks(items, question)
+    codex = os.environ.get("FILE_SORTER_CODEX") or os.path.expanduser("~/.local/bin/codex")
+    with tempfile.TemporaryDirectory(prefix="file-sorter-codex-") as folder:
+        schema_path = os.path.join(folder, "schema.json")
+        answer_path = os.path.join(folder, "answer.json")
+        with open(schema_path, "w", encoding="utf-8") as handle:
+            json.dump(_strict_schema(question.schema), handle)
+        command = [
+            codex,
+            "exec",
+            "--sandbox",
+            "read-only",
+            "--skip-git-repo-check",
+            "--output-schema",
+            schema_path,
+            "--output-last-message",
+            answer_path,
+        ]
+        for directory in question.dirs:
+            if os.path.isdir(directory):
+                command.extend(["--add-dir", directory])
+        command.append(question.prompt(blocks))
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=900, cwd=folder, stdin=subprocess.DEVNULL
+        )
+        if result.returncode:
+            raise RuntimeError(f"codex failed ({result.returncode})")
+        with open(answer_path, encoding="utf-8") as handle:
+            return json.load(handle)["fichiers"]
 
 
 def ask_cloud(items, question):
-    """Dispatch cloud classification to Antigravity (default) or Claude depending on ENGINE."""
-    return ask_antigravity(items, question) if ENGINE == "antigravity" else ask_claude(items, question)
+    """Classify with the configured provider; retry read-only analysis on an explicit quota error."""
+    try:
+        return ask_antigravity(items, question) if ENGINE == "antigravity" else ask_claude(items, question)
+    except RuntimeError as error:
+        if not re.search(
+            r"quota exceeded|quota reached|usage.limit|limit reached|resource_exhausted|rate limit", str(error), re.I
+        ):
+            raise
+        try:
+            return [{**decision, "_codex": True} for decision in ask_codex(items, question)]
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as fallback_error:
+            raise error from fallback_error
+
+
+def cloud_attribution(decision):
+    """Record the provider that returned this decision."""
+    return {"engine": "codex", "model": "codex"} if decision.get("_codex") is True else CLOUD_AI
 
 
 def local_call(path, body, timeout=LOCAL_TIMEOUT):
@@ -511,9 +579,12 @@ def choose(files):
     if SHADOW:
         if not failure:
             compare(texts, claude, local, missing, tree)
-        decided, unanswered = {p: (d, CLOUD_AI) for p, d in claude.items()}, {}
+        decided, unanswered = {p: (d, cloud_attribution(d)) for p, d in claude.items()}, {}
     else:
-        decided = {**{p: (d, LOCAL_AI) for p, d in local.items()}, **{p: (d, CLOUD_AI) for p, d in claude.items()}}
+        decided = {
+            **{p: (d, LOCAL_AI) for p, d in local.items()},
+            **{p: (d, cloud_attribution(d)) for p, d in claude.items()},
+        }
         unanswered = {p: (LOCAL_AI, why) for p, why in missing.items()}
     if not failure:
         unanswered.update({p: (CLOUD_AI, None) for p, _ in to_claude if p not in claude})
