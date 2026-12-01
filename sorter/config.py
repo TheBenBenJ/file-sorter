@@ -162,7 +162,7 @@ def kept_from_trash(root):
     return "rien n'est supprimé, par précaution"
 
 
-REVIEW_RULES = 7
+REVIEW_RULES = 8
 UNREAD_FORMAT = "format que la relecture ne lit pas"
 REVIEW_BILAN = "2026-11-06"
 REVIEW_BILAN_LINE = int(os.environ.get("FILE_SORTER_REVIEW_BILAN_LINE") or 16000)

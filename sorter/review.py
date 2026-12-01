@@ -116,21 +116,21 @@ def review_prompt(root, folder, files, archive, blocks, local=False):
     drive_label = "Google Drive" if root == "drive" else "iCloud Drive"
     owner_extra = chr(10) + REVIEW_OWNER if REVIEW_OWNER else ""
     return f"""Tu fais le ménage dans les documents personnels de {SETTINGS["proprietaire"]}, rangés par thèmes dans son {drive_label}. Nous sommes le {datetime.now():%d/%m/%Y}.
-Les dossiers par thèmes ne gardent que les documents officiels encore d'actualité. Le reste part dans « {archive} » (au même chemin) s'il peut encore servir de preuve, sinon à la corbeille.
+Les dossiers par thèmes ne gardent que les documents officiels ou personnels encore d'actualité. Le reste part dans « {archive} » (au même chemin) s'il peut encore servir de preuve, sinon à la corbeille.
 
 Dossier relu : « {folder} ». Tous ses fichiers, pour repérer les doublons et les versions plus récentes :
 {files}
 
 Pour chaque fichier examiné plus bas, "decision" vaut :
-- "garder" : SEULEMENT un document officiel encore d'actualité : pièce d'identité, passeport, permis, carte grise ou autre titre encore valable ; acte d'état civil, livret de famille ; diplôme, titre professionnel ; RIB et attestations encore valables (assurance, droits, Sécurité sociale) ; contrat signé encore en cours (bail, travail, prêt, assurance, mutuelle, abonnement) avec ses conditions particulières ; acte notarié, titre de propriété (l'acte de vente où il est acheteur), règlement de copropriété, diagnostics et plans d'un logement encore possédé ; décision ou courrier encore utile d'une administration (impôts, URSSAF, CAF, Sécurité sociale, préfecture, tribunal) ; dossier ou démarche en cours, avec ses formulaires remplis et ses pièces ; compte rendu, résultat ou ordonnance médicaux de moins de deux ans ; avis d'impôt, bulletin de paie, relevé bancaire, facture ou justificatif de l'auto-entreprise de l'année en cours ou de l'année précédente.
-- "archiver" : un document officiel ou une preuve qui ne sert plus au quotidien : pièce périmée ou remplacée par une plus récente, contrat terminé, ancien logement ou ancien employeur, dossier clos, ancien document médical ; avis d'impôt, bulletin de paie, relevé, facture ou justificatif plus anciens ; facture d'achat d'un bien (preuve d'achat, garantie).
+- "garder" : SEULEMENT un document officiel ou personnel encore d'actualité : pièce d'identité, passeport, permis, carte grise ou autre titre encore valable ; acte d'état civil, livret de famille ; diplôme, titre professionnel ; RIB et attestations encore valables (assurance, droits, Sécurité sociale) ; contrat signé encore en cours (bail, travail, prêt, assurance, mutuelle, abonnement) avec ses conditions particulières ; acte notarié, titre de propriété (l'acte de vente où il est acheteur), règlement de copropriété, diagnostics et plans d'un logement encore possédé ; décision ou courrier encore utile d'une administration (impôts, URSSAF, CAF, Sécurité sociale, préfecture, tribunal) ; dossier ou démarche en cours, avec ses formulaires remplis et ses pièces ; CV et profil professionnel récents ou encore d'actualité (les versions de l'année en cours ou de l'année précédente, ainsi que les déclinaisons les plus récentes du dossier : généraliste, freelance, client/ESN…) ; compte rendu, résultat ou ordonnance médicaux de moins de deux ans ; avis d'impôt, bulletin de paie, relevé bancaire, facture ou justificatif de l'auto-entreprise de l'année en cours ou de l'année précédente.
+- "archiver" : un document officiel, un CV ou une preuve qui ne sert plus au quotidien : pièce périmée ou remplacée par une plus récente, ancien CV manifestement obsolète (datant de plusieurs années ou remplacé par une version plus récente du même type), contrat terminé, ancien logement ou ancien employeur, dossier clos, ancien document médical ; avis d'impôt, bulletin de paie, relevé, facture ou justificatif plus anciens ; facture d'achat d'un bien (preuve d'achat, garantie).
 - "supprimer" (corbeille) : ce qui n'est pas un document officiel et ne sert plus : reçu de paiement, ticket de caisse, bon de retrait, confirmation de commande, de souscription, d'inscription ou de réservation, preuve de dépôt, avis de réception ou suivi d'un recommandé ou d'un colis, accusé de réception, billet ou événement passé, devis non signé, test Covid, publicité, newsletter, conditions générales (de vente, d'utilisation), notice, mentions légales, politique de confidentialité, document générique qui ne le concerne pas personnellement, formulaire vierge, capture d'écran, brouillon, code, QR code, pré-demande, convocation ou rendez-vous passés ; ou copie moins bonne d'un autre fichier examiné plus bas (le même document : scan plus flou, photo d'un document déjà scanné, version incomplète).
 - Un reçu, une confirmation, un accusé ou un avis de réception, une preuve de dépôt ou un suivi n'est pas un document officiel, même quand il vient d'une administration ou concerne un contrat en cours : "supprimer".
 - Un contrat signé (prêt, bail, assurance, mutuelle, abonnement, travail) et le logement qu'il concerne restent en cours tant que la liste ne montre pas leur fin (résiliation, vente où il est vendeur, état des lieux de sortie, dernier remboursement, contrat plus récent qui le remplace) : sans cette preuve, "garder". Un prêt immobilier court jusqu'à sa dernière échéance.
 - Une démarche aboutie ne garde que son résultat : quand le document obtenu est dans la liste (nouvelle carte, nouveau titre, contrat signé), les pièces qui ont servi à l'obtenir ne servent plus : pré-demande, récépissé, timbre fiscal, convocation, attestation de stage ou de présence, formulaire, devis, déclaration de perte ou de vol, accusé de réception : "supprimer". Le résultat, lui, reste : le titre, la carte, et toute décision ou lettre d'une administration (retrait ou retour de points, suspension, avis) se garde ou s'archive, jamais à la corbeille. Un timbre fiscal de plus d'un an ne sert plus.
 - Jamais "supprimer" une pièce d'identité, un acte d'état civil (extrait d'acte de naissance, livret de famille), un diplôme, un contrat signé, une décision d'une administration ou d'un tribunal, un bulletin de paie, un avis d'impôt, ni une facture ou un justificatif de l'auto-entreprise, sauf une copie moins bonne du même document (même pièce, même page) : archive-les plutôt. Un extrait d'acte et le livret de famille sont deux documents différents.
 - Dans le doute entre "garder" et "archiver" : archiver, rien n'y est perdu.
-- Plusieurs versions d'un même document : garder la meilleure (la plus récente encore valable, complète et lisible), archiver les anciennes, supprimer les copies moins bonnes. Le recto et le verso d'un même document ne sont pas des doublons.
+- Plusieurs versions d'un même document : garder la meilleure (la plus récente encore valable, complète et lisible), archiver les anciennes, supprimer les copies moins bonnes. Le recto et le verso d'un même document ne sont pas des doublons. Pour les CV, plusieurs déclinaisons récentes (ex. généraliste et client/ESN) sont des documents distincts à garder.
 - "doublon_de" : OBLIGATOIRE pour une copie moins bonne à supprimer : le nom exact du fichier examiné qu'on garde à sa place ; sinon null.
 Règles du propriétaire (elles priment sur tout ce qui précède quand elles disent autre chose) :
 {RULES}{owner_extra}
@@ -356,6 +356,14 @@ def _due_for_rule_migration(files: dict[str, dict], before: int) -> set[str]:
             k
             for k, e in files.items()
             if e.get("reason") == UNREAD_FORMAT and not e.get("engine") and e.get("state") == "kept"
+        }
+    if before < 8:
+        cv_doc = re.compile(r"\b(cv|curriculum|profil)\b", re.I)
+        places = {_entry_loc(k, e) for k, e in files.items() if cv_doc.search(nfc(e["path"]))}
+        due |= {
+            k
+            for k, e in files.items()
+            if _entry_loc(k, e) in places and e.get("engine") and e.get("state") in ("kept", "pending")
         }
     return due
 

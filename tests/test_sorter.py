@@ -1689,7 +1689,7 @@ check(
     "rules: under new rules, a folder where a document stayed for lack of certainty is read again whole at once, the walk starting over",
     p.returncode == 0
     and "review: new rules, 1 folder(s) read again (3 document(s))" in p.stdout
-    and nstate()["rules"] == 7
+    and nstate()["rules"] == 8
     and [sorted(x["names"]) for x in Local.asked]
     == [sorted(["2013-11-27 Banque - RIB.txt", "2024-01-10 Banque - RIB.txt", "2019-01-07 Banque - Relevé.txt"])]
     or print(p.stdout[-3000:], p.stderr[-3000:]),
@@ -1881,7 +1881,7 @@ check(
     "rules of 06/11: every document a model decided is asked again at once, what leaves included, the walk starting over; what cannot be read too, on its name",
     p.returncode == 0
     and "review: new rules, 3 folder(s) read again (6 document(s))" in p.stdout
-    and json.loads((data5 / "review.json").read_text(encoding="utf-8"))["rules"] == 7
+    and json.loads((data5 / "review.json").read_text(encoding="utf-8"))["rules"] == 8
     and asked
     == {
         "Offre de prêt immobilier.txt",
@@ -1930,7 +1930,8 @@ sent = next(x for x in Local.asked if "### Cora - Ticket de caisse.txt" in x["bo
 ][0]["content"]
 check(
     "rules of 06/11: the question keeps only official documents still current, a receipt or an acknowledgement is none, in doubt the archive",
-    '"garder" : SEULEMENT un document officiel encore d\'actualité' in sent
+    '"garder" : SEULEMENT un document officiel ou personnel encore d\'actualité' in sent
+    and "CV et profil professionnel récents ou encore d'actualité" in sent
     and 'Dans le doute entre "garder" et "archiver" : archiver' in sent
     and "Un reçu, une confirmation, un accusé ou un avis de réception, une preuve de dépôt ou un suivi n'est pas un document officiel"
     in sent

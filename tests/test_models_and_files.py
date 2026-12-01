@@ -26,7 +26,7 @@ os.environ["FILE_SORTER_DATA"] = str(_SANDBOX_ROOT / "data")
 (_SANDBOX_ROOT / "data").mkdir(exist_ok=True)
 sys.path.insert(0, str(_SANDBOX_ROOT))
 
-from sorter import journal, models  # noqa: E402
+from sorter import journal, models, review  # noqa: E402
 
 
 class TestJournalAndModels(unittest.TestCase):
@@ -78,6 +78,50 @@ class TestJournalAndModels(unittest.TestCase):
             "limite d'usage d'Antigravity atteinte",
         )
         self.assertIsNone(models.usage_limit("normal error"))
+
+    def test_review_prompt_keeps_recent_cvs_and_variants(self) -> None:
+        prompt = review.review_prompt(
+            "icloud",
+            "50 Travail/Candidatures/CV",
+            "- CV - Benjamin Mille.pdf (630 Ko)",
+            "90 Archives",
+            ["### CV - Benjamin Mille.pdf\nDéveloppeur"],
+        )
+        self.assertIn("CV et profil professionnel récents", prompt)
+        self.assertIn("plusieurs déclinaisons récentes", prompt)
+
+    def test_rule_8_migration_targets_cv_and_profile_folders(self) -> None:
+        files = {
+            "icloud|50 Travail/Candidatures/CV/CV - Benjamin Mille.pdf|100": {
+                "path": "50 Travail/Candidatures/CV/CV - Benjamin Mille.pdf",
+                "engine": "local",
+                "state": "pending",
+            },
+            "icloud|50 Travail/Candidatures/CV/2021-05-08 CV.pdf|200": {
+                "path": "50 Travail/Candidatures/CV/2021-05-08 CV.pdf",
+                "engine": "local",
+                "state": "kept",
+            },
+            "icloud|50 Travail/Candidatures/CV/done.pdf|300": {
+                "path": "50 Travail/Candidatures/CV/done.pdf",
+                "engine": "local",
+                "state": "done",
+            },
+            "icloud|60 Finances/Factures/2026-01-01 EDF.pdf|400": {
+                "path": "60 Finances/Factures/2026-01-01 EDF.pdf",
+                "engine": "local",
+                "state": "kept",
+            },
+        }
+        due = review._due_for_rule_migration(files, before=7)
+        self.assertEqual(
+            due,
+            {
+                "icloud|50 Travail/Candidatures/CV/CV - Benjamin Mille.pdf|100",
+                "icloud|50 Travail/Candidatures/CV/2021-05-08 CV.pdf|200",
+            },
+        )
+        self.assertEqual(review._due_for_rule_migration(files, before=8), set())
 
 
 if __name__ == "__main__":
