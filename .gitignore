@@ -11,6 +11,7 @@ vat-state.json
 plan.json
 results.json
 applied.json
+downloads.json
 sort.lock
 data/
 activity.jsonl
