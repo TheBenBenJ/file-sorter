@@ -285,7 +285,7 @@ def _strict_schema(schema):
 
 
 def ask_codex(items, question):
-    """Classify files with Codex read-only after the primary provider reaches its quota."""
+    """Classify files with Codex read-only (selected, or standing in for an agent that cannot work)."""
     blocks = _build_cloud_blocks(items, question)
     codex = os.environ.get("FILE_SORTER_CODEX") or os.path.expanduser("~/.local/bin/codex")
     with tempfile.TemporaryDirectory(prefix="file-sorter-codex-") as folder:
@@ -320,22 +320,52 @@ def ask_codex(items, question):
             return json.load(handle)["fichiers"]
 
 
+CLOUD_AGENTS = ("claude", "antigravity", "codex")
+# What says an agent cannot work for now (and another one might): usage limit, or a sign-in to redo.
+_AGENT_UNABLE_RE = re.compile(
+    r"quota exceeded|quota reached|usage.limit|limit reached|resource_exhausted|rate limit|"
+    r"failed to authenticate|not logged in|please run /login|login required|sign in again|"
+    r"authentication.(?:error|failed)|401 unauthorized|token (?:has )?expired|session expired",
+    re.I,
+)
+STAND_IN_ERRORS = (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError)
+
+
+def agent_unable(error):
+    """True when the agent's failure says it cannot work for now: usage limit, signed out, not installed."""
+    return isinstance(error, FileNotFoundError) or bool(_AGENT_UNABLE_RE.search(str(error)))
+
+
+def stand_ins(engine):
+    """The agents that stand in for `engine`, in order: Codex first; for Codex, the routines' agent (AI_PROVIDER)."""
+    compatible = "claude" if os.environ.get("AI_PROVIDER") == "claude" else "antigravity"
+    first = compatible if engine == "codex" else "codex"
+    return (first, *(agent for agent in CLOUD_AGENTS if agent not in (engine, first)))
+
+
 def ask_cloud(items, question):
-    """Classify with the configured provider; retry read-only analysis on an explicit quota error."""
+    """Classify with the configured agent; when it cannot work, the stand-ins take the same batch over.
+
+    From 02/12/2026 Claude's expired sign-in failed every pass for eleven days while the others were signed in: a
+    signed-out or missing agent hands over like one at its usage limit. Any other failure of the configured agent is
+    raised (another agent would hide it); a stand-in hands over on any failure, the configured agent's error is raised
+    when none answers.
+    """
     providers = {"antigravity": ask_antigravity, "claude": ask_claude, "codex": ask_codex}
     try:
         return providers[ENGINE](items, question)
-    except RuntimeError as error:
-        if not re.search(
-            r"quota exceeded|quota reached|usage.limit|limit reached|resource_exhausted|rate limit", str(error), re.I
-        ):
+    except (OSError, RuntimeError) as error:
+        if not agent_unable(error):
             raise
+        log(f"{ENGINE} cannot work ({str(error)[:150]}): its stand-ins take the batch over")
+        primary = error
+    for fallback in stand_ins(ENGINE):
         try:
-            compatible = "claude" if os.environ.get("AI_PROVIDER") == "claude" else "antigravity"
-            fallback = compatible if ENGINE == "codex" else "codex"
             return [{**decision, "_fallback_engine": fallback} for decision in providers[fallback](items, question)]
-        except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as fallback_error:
-            raise error from fallback_error
+        except STAND_IN_ERRORS as fallback_error:
+            log(f"stand-in {fallback} failed too: {str(fallback_error)[:200]}")
+            last = fallback_error
+    raise primary from last
 
 
 def cloud_attribution(decision):

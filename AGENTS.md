@@ -11,7 +11,7 @@ Operational guide for modifying `file-sorter` cleanly and safely. Full behavior 
 | `sorter/config.py` | Environment variables, paths, thresholds, text assets (`settings.json`, `convention.md`, `rules.md`, `review-rules.md`), core JSON/log/notify helpers |
 | `sorter/files.py` | Inbox discovery, OOXML/PDF/text extraction, deduplication, safe path checks, `plan.json` action builder |
 | `sorter/drive.py` | Google Drive write operations via `rclone` (`DriveError`, `drive_unique`, `drive_move`) |
-| `sorter/models.py` | LLM prompts, strict JSON schemas, local OpenAI-compatible model + Antigravity/Claude CLI routing, shadow comparison, validation |
+| `sorter/models.py` | LLM prompts, strict JSON schemas, local OpenAI-compatible model + Antigravity/Claude/Codex CLI routing (stand-ins when the selected agent is signed out, at its limit or missing), shadow comparison, validation |
 | `sorter/journal.py` | Dashboard activity journal formatters (`activity.jsonl`) and public French error summaries (`run-status.json`) |
 | `sorter/review.py` | Theme-folder review state machine (`Review`), confidence/copy safeguards, and `BILAN` logging |
 | `sorter/runner.py` | Execution modes (`main`, `decide`, `apply_plan`, `apply_action`, `deposit`, `move_downloads`, `prune`) |

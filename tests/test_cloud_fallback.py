@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline checks of the file classifier quota fallback."""
+"""Offline checks of the file classifier's stand-in agents (usage limit, signed out, not installed)."""
 
 import sys
 import unittest
@@ -45,6 +45,48 @@ class FallbackTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "invalid configuration"):
                 models.ask_cloud([], object())
             codex.assert_not_called()
+
+    def test_signed_out_agent_hands_over(self):
+        expired = RuntimeError(
+            "claude failed (1): Failed to authenticate: OAuth session expired and could not be refreshed"
+        )
+        with (
+            patch.object(models, "ENGINE", "claude"),
+            patch.object(models, "ask_claude", side_effect=expired),
+            patch.object(models, "ask_codex", return_value=[{"fichier": "example.pdf"}]),
+        ):
+            decisions = models.ask_cloud([], object())
+        self.assertEqual(models.cloud_attribution(decisions[0])["engine"], "codex")
+
+    def test_missing_agent_hands_over(self):
+        with (
+            patch.object(models, "ENGINE", "antigravity"),
+            patch.object(models, "ask_antigravity", side_effect=FileNotFoundError("/usr/local/bin/agy")),
+            patch.object(models, "ask_codex", return_value=[{"fichier": "example.pdf"}]),
+        ):
+            decisions = models.ask_cloud([], object())
+        self.assertEqual(models.cloud_attribution(decisions[0])["engine"], "codex")
+
+    def test_failing_stand_in_hands_over_to_the_last_agent(self):
+        with (
+            patch.object(models, "ENGINE", "claude"),
+            patch.object(models, "ask_claude", side_effect=RuntimeError("Failed to authenticate")),
+            patch.object(models, "ask_codex", side_effect=RuntimeError("codex failed (1)")),
+            patch.object(models, "ask_antigravity", return_value=[{"fichier": "example.pdf"}]) as antigravity,
+        ):
+            decisions = models.ask_cloud([], object())
+        antigravity.assert_called_once()
+        self.assertEqual(models.cloud_attribution(decisions[0])["engine"], "antigravity")
+
+    def test_no_agent_answers_raises_the_selected_ones_error(self):
+        with (
+            patch.object(models, "ENGINE", "claude"),
+            patch.object(models, "ask_claude", side_effect=RuntimeError("Failed to authenticate")),
+            patch.object(models, "ask_codex", side_effect=RuntimeError("codex: usage limit reached")),
+            patch.object(models, "ask_antigravity", side_effect=FileNotFoundError("agy")),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Failed to authenticate"):
+                models.ask_cloud([], object())
 
 
 if __name__ == "__main__":

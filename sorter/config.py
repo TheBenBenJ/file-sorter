@@ -127,7 +127,7 @@ ENGINE = (os.environ.get("FILE_SORTER_ENGINE") or "antigravity").strip().lower()
 if ENGINE not in ("antigravity", "claude", "codex"):
     ENGINE = "antigravity"
 AGY = os.environ.get("FILE_SORTER_AGY") or _default_agy()
-AGY_MODEL = os.environ.get("FILE_SORTER_AGY_MODEL") or "gemini-3.8-flash-medium"
+AGY_MODEL = os.environ.get("FILE_SORTER_AGY_MODEL") or "gemini-4-neon-medium"
 CLAUDE = os.environ.get("FILE_SORTER_CLAUDE") or "/opt/homebrew/bin/claude"
 MODEL = os.environ.get("FILE_SORTER_MODEL", "haiku")
 LOCAL_URL = os.environ.get("FILE_SORTER_LOCAL_URL", "http://127.0.0.1:11234")
