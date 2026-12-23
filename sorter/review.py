@@ -60,6 +60,8 @@ from sorter.files import extract, make_action, place, sha
 from sorter.journal import MAC_FINE, public_reason
 from sorter.models import Question, ask, cloud_attribution, named, unread
 
+SERVER_TRIES = 3  # refusals of the Drive before a decision is given up
+
 REVIEW_SCHEMA = {
     "type": "object",
     "required": ["fichiers"],
@@ -235,6 +237,22 @@ class FolderBatch:
     keys: dict[str, str]
     chunk: list[str]
     complete: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Move:
+    """One document leaving its folder, with what the journal says about it."""
+
+    root: str
+    path: str
+    archive: str
+    origin: str
+    why: str
+    ai: dict
+
+    @property
+    def name(self) -> str:
+        return os.path.basename(self.path)
 
 
 def _judge_single(ans: dict, ai: dict | None, others: list[str]) -> list:
@@ -547,6 +565,7 @@ class Review:
             done += self.apply(key, entry)
 
     def apply(self, key, entry):
+        """Carry out one decision: by the server in the Drive, otherwise in the plan the Mac applies."""
         root = key.split("|", 1)[0]
         base = DRIVE if root == "drive" else ICLOUD
         path, rel = os.path.join(base, entry["path"]), nfc(entry["path"])
@@ -557,88 +576,87 @@ class Review:
         if not os.path.isfile(path) or str(os.path.getsize(path)) != key.rsplit("|", 1)[1]:
             del self.files[key]
             return False
-        archive, name, folder = archive_of(base), os.path.basename(path), os.path.dirname(entry["path"])
-        if (
-            entry["decision"] == "supprimer"
-            and entry.get("twin")
-            and not any(os.path.exists(os.path.join(base, *prefix, entry["twin"])) for prefix in ((), (archive,)))
-        ):
+        archive, name = archive_of(base), os.path.basename(path)
+        if entry["decision"] == "supprimer" and self._twin_is_gone(entry, base, archive):
             entry.update(state="failed", time=self.now)
             log(f"ERREUR  {name} not trashed: the copy kept in its place is gone ({entry['twin']})")
             return False
-        why = self.why(entry, root)
-        ai = {k: entry[k] for k in ("engine", "model", "confidence") if entry.get(k) is not None}
-        origin = place(root, nfc(folder))
+        move = _Move(
+            root=root,
+            path=path,
+            archive=archive,
+            origin=place(root, nfc(os.path.dirname(entry["path"]))),
+            why=self.why(entry, root),
+            ai={k: entry[k] for k in ("engine", "model", "confidence") if entry.get(k) is not None},
+        )
         if root == "drive" and DRIVE_RCLONE:
-            if entry["decision"] == "archiver":
-                target = self.by_server(
-                    path, "archivage", lambda: drive_move(path, os.path.join(archive, folder), name)
-                )
-                renamed = target and nfc(os.path.basename(target)) != nfc(name)
-                event = (
-                    "archivé",
-                    {
-                        "dst": place("drive", nfc(os.path.dirname(target or ""))),
-                        "detail": f"{why} ; archivé par le serveur dans le Drive"
-                        + (f", sous le nom « {os.path.basename(target)} » : le sien était pris" if renamed else ""),
-                    },
-                )
-            else:
-                target = self.by_server(
-                    path,
-                    "suppression",
-                    lambda: (
-                        rclone("deletefile", "--drive-use-trash", DRIVE_RCLONE + os.path.relpath(path, DRIVE))
-                        or "corbeille du Drive"
-                    ),
-                )
-                event = (
-                    "supprimé",
-                    {"dst": "corbeille du Drive", "detail": f"{why} ; mis à la corbeille du Drive par le serveur"},
-                )
-            if not target:
-                entry["tries"] = entry.get("tries", 0) + 1
-                if entry["tries"] >= 3:
-                    entry.update(state="failed", time=self.now)
-                return True
-            entry.update(state="done", time=self.now)
-            activity.log(event[0], name, src=origin, **event[1], **ai)
-            verb = "ARCHIVÉ" if entry["decision"] == "archiver" else "SUPPRIMÉ"
-            log(f"{verb:8} {name}  ->  {event[1]['dst']} (by the server) — {why}")
+            self._apply_by_server(entry, move)
             return True
-        if entry["decision"] == "archiver":
-            target = {"racine": root, "chemin": nfc(os.path.join(archive, entry["path"]))}
-            self.actions.append(make_action("archiver", path, cible=target, raison=why))
-            self.later.append(
-                (
-                    "archivé",
-                    name,
-                    {
-                        "src": origin,
-                        "dst": place(root, os.path.dirname(target["chemin"])),
-                        "detail": f"{why} ; le Mac l'archive à son prochain passage",
-                        **ai,
-                    },
-                )
-            )
-        else:
-            extra = {"garde": {"racine": root, "chemin": nfc(entry["twin"])}} if entry.get("twin") else {}
-            self.actions.append(make_action("supprimer", path, raison=why, **extra))
-            self.later.append(
-                (
-                    "supprimé",
-                    name,
-                    {
-                        "src": origin,
-                        "dst": "Corbeille du Mac",
-                        "detail": f"{why} ; le Mac le met à la Corbeille à son prochain passage",
-                        **ai,
-                    },
-                )
-            )
+        self._plan_for_mac(entry, move)
         self.planned.add(f"{root}|{rel}")
-        log(f"PLAN    {name}  ->  {entry['decision']} — {why}")
+        log(f"PLAN    {name}  ->  {entry['decision']} — {move.why}")
         return True
+
+    @staticmethod
+    def _twin_is_gone(entry, base, archive):
+        """True when the copy that justifies the deletion is neither in its folder nor in the archive."""
+        twin = entry.get("twin")
+        return bool(twin) and not any(os.path.exists(os.path.join(base, *prefix, twin)) for prefix in ((), (archive,)))
+
+    def _apply_by_server(self, entry, move):
+        """Archive or trash a Drive document now; three refusals give it up."""
+        archiving = entry["decision"] == "archiver"
+        outcome = self._archive_in_drive(entry, move) if archiving else self._trash_in_drive(move)
+        if outcome is None:
+            entry["tries"] = entry.get("tries", 0) + 1
+            if entry["tries"] >= SERVER_TRIES:
+                entry.update(state="failed", time=self.now)
+            return
+        entry.update(state="done", time=self.now)
+        activity.log("archivé" if archiving else "supprimé", move.name, src=move.origin, **outcome, **move.ai)
+        verb = "ARCHIVÉ" if archiving else "SUPPRIMÉ"
+        log(f"{verb:8} {move.name}  ->  {outcome['dst']} (by the server) — {move.why}")
+
+    def _archive_in_drive(self, entry, move):
+        """Return the journal fields of the archiving, or None when the Drive refused it."""
+        folder = os.path.join(move.archive, os.path.dirname(entry["path"]))
+        target = self.by_server(move.path, "archivage", lambda: drive_move(move.path, folder, move.name))
+        if not target:
+            return None
+        new_name = os.path.basename(target)
+        renamed = f", sous le nom « {new_name} » : le sien était pris" if nfc(new_name) != nfc(move.name) else ""
+        return {
+            "dst": place("drive", nfc(os.path.dirname(target))),
+            "detail": f"{move.why} ; archivé par le serveur dans le Drive{renamed}",
+        }
+
+    def _trash_in_drive(self, move):
+        """Return the journal fields of the deletion, or None when the Drive refused it."""
+        remote = DRIVE_RCLONE + os.path.relpath(move.path, DRIVE)
+        trashed = self.by_server(
+            move.path,
+            "suppression",
+            lambda: rclone("deletefile", "--drive-use-trash", remote) or "corbeille du Drive",
+        )
+        if not trashed:
+            return None
+        return {"dst": "corbeille du Drive", "detail": f"{move.why} ; mis à la corbeille du Drive par le serveur"}
+
+    def _plan_for_mac(self, entry, move):
+        """Add the action to the Mac's plan, and its journal line for when the plan is written."""
+        if entry["decision"] == "archiver":
+            target = {"racine": move.root, "chemin": nfc(os.path.join(move.archive, entry["path"]))}
+            self.actions.append(make_action("archiver", move.path, cible=target, raison=move.why))
+            event, dst = "archivé", place(move.root, os.path.dirname(target["chemin"]))
+            what = "le Mac l'archive à son prochain passage"
+        else:
+            twin = entry.get("twin")
+            extra = {"garde": {"racine": move.root, "chemin": nfc(twin)}} if twin else {}
+            self.actions.append(make_action("supprimer", move.path, raison=move.why, **extra))
+            event, dst = "supprimé", "Corbeille du Mac"
+            what = "le Mac le met à la Corbeille à son prochain passage"
+        fields = {"src": move.origin, "dst": dst, "detail": f"{move.why} ; {what}", **move.ai}
+        self.later.append((event, move.name, fields))
 
     def walk(self):
         while self.step() and self.asked < REVIEW_PASS and time.time() - self.now < REVIEW_PASS_TIME:
@@ -770,7 +788,6 @@ class Review:
     ) -> str:
         """Persist one judged verdict, log RELU, and schedule apply or trial journal events."""
         decision, conf, kept, reason, ai, proposed, wanted = verdict
-        trial = CLEANUP != "on"
         prev = self.files.get(batch.keys[path]) or {}
         entry = self.files[batch.keys[path]] = {
             "path": os.path.relpath(path, batch.base),
@@ -784,49 +801,27 @@ class Review:
             "time": self.now,
             "state": "kept" if decision == "garder" else "pending",
         }
-        log(
-            f"RELU    {os.path.basename(path)}  {decision} ({conf:.2f}{', ' + proposed if proposed else ''}) — {self.why(entry, batch.root)}"
-        )
-        if decision == "garder":
-            if prev.get("state") == "pending":
-                self.later.append(
-                    (
-                        "gardé",
-                        os.path.basename(path),
-                        {
-                            "src": place(batch.root, batch.rel),
-                            "detail": f"relu, reste finalement dans son dossier : {self.why(entry, batch.root)}",
-                            **({**ai, "confidence": conf} if ai else {}),
-                        },
-                    )
-                )
-            return decision
-        if not trial:
+        name, why = os.path.basename(path), self.why(entry, batch.root)
+        log(f"RELU    {name}  {decision} ({conf:.2f}{', ' + proposed if proposed else ''}) — {why}")
+        was_pending = prev.get("state") == "pending"
+        if decision != "garder" and CLEANUP == "on":
             self.apply(batch.keys[path], entry)
             return decision
-        if prev.get("state") == "pending" and (prev.get("decision"), prev.get("twin")) == (decision, entry["twin"]):
+        source = place(batch.root, batch.rel)
+        credit = {**ai, "confidence": conf} if ai else {}
+        if decision == "garder":
+            if was_pending:
+                detail = f"relu, reste finalement dans son dossier : {why}"
+                self.later.append(("gardé", name, {"src": source, "detail": detail, **credit}))
             return decision
-        fields = {
-            "src": place(batch.root, batch.rel),
-            "detail": f"essai, rien n'a bougé : {self.why(entry, batch.root)}",
-            **({**ai, "confidence": conf} if ai else {}),
-        }
+        if was_pending and (prev.get("decision"), prev.get("twin")) == (decision, entry["twin"]):
+            return decision  # the same trial line is already in the journal
         if decision == "archiver":
-            self.later.append(
-                (
-                    "à archiver",
-                    os.path.basename(path),
-                    {**fields, "dst": place(batch.root, nfc(os.path.join(archive, batch.rel)))},
-                )
-            )
+            event, dst = "à archiver", place(batch.root, nfc(os.path.join(archive, batch.rel)))
         else:
-            self.later.append(
-                (
-                    "à supprimer",
-                    os.path.basename(path),
-                    {**fields, "dst": "corbeille du Drive" if batch.root == "drive" else "Corbeille du Mac"},
-                )
-            )
+            event, dst = "à supprimer", "corbeille du Drive" if batch.root == "drive" else "Corbeille du Mac"
+        fields = {"src": source, "detail": f"essai, rien n'a bougé : {why}", **credit, "dst": dst}
+        self.later.append((event, name, fields))
         return decision
 
     def _record_verdicts(
