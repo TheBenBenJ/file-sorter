@@ -430,6 +430,39 @@ def _spare_no_trash_pending(state: dict, later: list) -> bool:
     return bool(spared)
 
 
+class _BilanLines:
+    """The bilan cut into journal lines of REVIEW_BILAN_LINE characters of JSON at most: a big folder goes on in the next line."""
+
+    def __init__(self) -> None:
+        self.done: list[list[dict]] = []
+        self.line: list[dict] = []
+        self.used = 0
+        self.piece: dict | None = None
+
+    def folder(self) -> None:
+        """A new folder: its first document opens a new piece."""
+        self.piece = None
+
+    def add(self, root: str, rel: str, row: list) -> None:
+        """Put a document in the current piece, or in a new one (on a new line when this one is full)."""
+        size = len(json.dumps(row, ensure_ascii=False)) + 1
+        if self.piece is None or self.used + size > REVIEW_BILAN_LINE:
+            piece = {"r": root, "f": rel, "d": []}
+            head = len(json.dumps(piece, ensure_ascii=False)) + 1
+            if self.line and self.used + head + size > REVIEW_BILAN_LINE:
+                self.done.append(self.line)
+                self.line, self.used = [], 0
+            self.piece = piece
+            self.line.append(piece)
+            self.used += head
+        self.piece["d"].append(row)
+        self.used += size
+
+    def parts(self) -> list[list[dict]]:
+        """Every line, the one being filled included; none without a document."""
+        return [*self.done, self.line] if self.line else self.done
+
+
 class Review:
     """State machine for reviewing theme folders within a --decide pass."""
 
@@ -967,9 +1000,9 @@ class Review:
             return
         if len([r for r in ("icloud", "drive") if self.mounted(r)]) < 2:
             return
-        out, line, used, totals, count, on_name = [], [], 0, {}, 0, 0
+        lines, totals, count, on_name = _BilanLines(), {}, 0, 0
         for _, root, base, cur, rel, names in theme_walk(None):
-            piece = None
+            lines.folder()
             for name in sorted(names, key=lambda n: nfc(n).lower()):
                 built = self._bilan_row(root, base, cur, name)
                 if built is None:
@@ -978,18 +1011,6 @@ class Review:
                 totals[row[1]] = totals.get(row[1], 0) + 1
                 count += 1
                 on_name += decided_on_name
-                size = len(json.dumps(row, ensure_ascii=False)) + 1
-                if piece is None or used + size > REVIEW_BILAN_LINE:
-                    head = len(json.dumps({"r": root, "f": rel, "d": []}, ensure_ascii=False)) + 1
-                    if line and used + head + size > REVIEW_BILAN_LINE:
-                        out.append(line)
-                        line, used = [], 0
-                    piece = {"r": root, "f": rel, "d": []}
-                    line.append(piece)
-                    used += head
-                piece["d"].append(row)
-                used += size
-        if line:
-            out.append(line)
-        self._log_bilan(out, totals, count, on_name)
+                lines.add(root, rel, row)
+        self._log_bilan(lines.parts(), totals, count, on_name)
         self.state["bilan"] = REVIEW_BILAN
