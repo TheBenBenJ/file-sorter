@@ -118,7 +118,7 @@ The file names above are shared between the server, the Mac and a dashboard, and
 
 Checks after any change:
 ```sh
-ruff check . && ruff format --check .
+ruff check . && ruff format --check . && mypy .
 python3 -I tests/test_models_and_files.py
 python3 -I tests/test_sorter.py   # offline sandbox (fake models & rclone); CI runs all tests/test_*.py on Ubuntu
 ```
