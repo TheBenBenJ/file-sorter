@@ -113,39 +113,83 @@ PHOTOS = "80 Images"
 
 def review_prompt(root: str, folder: str, files: str, archive: str, blocks: Sequence[str], local: bool = False) -> str:
     confidence = (
-        '- "confiance" : ta certitude sur cette décision, de 0 (au hasard) à 1 (certain). Si tu n\'es pas sûr, mets moins de 0.8.'
+        '- "confiance" : ta certitude sur cette décision, de 0 (au hasard) à 1 (certain). '
+        "Si tu n'es pas sûr, mets moins de 0.8."
         if local
         else '- "confiance" entre 0 et 1. Si tu n\'es pas sûr, mets moins de 0.8.'
     )
     drive_label = "Google Drive" if root == "drive" else "iCloud Drive"
     owner_extra = chr(10) + REVIEW_OWNER if REVIEW_OWNER else ""
-    return f"""Tu fais le ménage dans les documents personnels de {SETTINGS["proprietaire"]}, rangés par thèmes dans son {drive_label}. Nous sommes le {datetime.now():%d/%m/%Y}.
-Les dossiers par thèmes ne gardent que les documents officiels ou personnels encore d'actualité. Le reste part dans « {archive} » (au même chemin) s'il peut encore servir de preuve, sinon à la corbeille.
-
-Dossier relu : « {folder} ». Tous ses fichiers, pour repérer les doublons et les versions plus récentes :
-{files}
-
-Pour chaque fichier examiné plus bas, "decision" vaut :
-- "garder" : SEULEMENT un document officiel ou personnel encore d'actualité : pièce d'identité, passeport, permis, carte grise ou autre titre encore valable ; acte d'état civil, livret de famille ; diplôme, titre professionnel ; RIB et attestations encore valables (assurance, droits, Sécurité sociale) ; contrat signé encore en cours (bail, travail, prêt, assurance, mutuelle, abonnement) avec ses conditions particulières ; acte notarié, titre de propriété (l'acte de vente où il est acheteur), règlement de copropriété, diagnostics et plans d'un logement encore possédé ; décision ou courrier encore utile d'une administration (impôts, URSSAF, CAF, Sécurité sociale, préfecture, tribunal) ; dossier ou démarche en cours, avec ses formulaires remplis et ses pièces ; CV et profil professionnel récents ou encore d'actualité (les versions de l'année en cours ou de l'année précédente, ainsi que les déclinaisons les plus récentes du dossier : généraliste, freelance, client/ESN…) ; compte rendu, résultat ou ordonnance médicaux de moins de deux ans ; avis d'impôt, bulletin de paie, relevé bancaire, facture ou justificatif de l'auto-entreprise de l'année en cours ou de l'année précédente.
-- "archiver" : un document officiel, un CV ou une preuve qui ne sert plus au quotidien : pièce périmée ou remplacée par une plus récente, ancien CV manifestement obsolète (datant de plusieurs années ou remplacé par une version plus récente du même type), contrat terminé, ancien logement ou ancien employeur, dossier clos, ancien document médical ; avis d'impôt, bulletin de paie, relevé, facture ou justificatif plus anciens ; facture d'achat d'un bien (preuve d'achat, garantie).
-- "supprimer" (corbeille) : ce qui n'est pas un document officiel et ne sert plus : reçu de paiement, ticket de caisse, bon de retrait, confirmation de commande, de souscription, d'inscription ou de réservation, preuve de dépôt, avis de réception ou suivi d'un recommandé ou d'un colis, accusé de réception, billet ou événement passé, devis non signé, test Covid, publicité, newsletter, conditions générales (de vente, d'utilisation), notice, mentions légales, politique de confidentialité, document générique qui ne le concerne pas personnellement, formulaire vierge, capture d'écran, brouillon, code, QR code, pré-demande, convocation ou rendez-vous passés ; ou copie moins bonne d'un autre fichier examiné plus bas (le même document : scan plus flou, photo d'un document déjà scanné, version incomplète).
-- Un reçu, une confirmation, un accusé ou un avis de réception, une preuve de dépôt ou un suivi n'est pas un document officiel, même quand il vient d'une administration ou concerne un contrat en cours : "supprimer".
-- Un contrat signé (prêt, bail, assurance, mutuelle, abonnement, travail) et le logement qu'il concerne restent en cours tant que la liste ne montre pas leur fin (résiliation, vente où il est vendeur, état des lieux de sortie, dernier remboursement, contrat plus récent qui le remplace) : sans cette preuve, "garder". Un prêt immobilier court jusqu'à sa dernière échéance.
-- Une démarche aboutie ne garde que son résultat : quand le document obtenu est dans la liste (nouvelle carte, nouveau titre, contrat signé), les pièces qui ont servi à l'obtenir ne servent plus : pré-demande, récépissé, timbre fiscal, convocation, attestation de stage ou de présence, formulaire, devis, déclaration de perte ou de vol, accusé de réception : "supprimer". Le résultat, lui, reste : le titre, la carte, et toute décision ou lettre d'une administration (retrait ou retour de points, suspension, avis) se garde ou s'archive, jamais à la corbeille. Un timbre fiscal de plus d'un an ne sert plus.
-- Jamais "supprimer" une pièce d'identité, un acte d'état civil (extrait d'acte de naissance, livret de famille), un diplôme, un contrat signé, une décision d'une administration ou d'un tribunal, un bulletin de paie, un avis d'impôt, ni une facture ou un justificatif de l'auto-entreprise, sauf une copie moins bonne du même document (même pièce, même page) : archive-les plutôt. Un extrait d'acte et le livret de famille sont deux documents différents.
-- Dans le doute entre "garder" et "archiver" : archiver, rien n'y est perdu.
-- Plusieurs versions d'un même document : garder la meilleure (la plus récente encore valable, complète et lisible), archiver les anciennes, supprimer les copies moins bonnes. Le recto et le verso d'un même document ne sont pas des doublons. Pour les CV, plusieurs déclinaisons récentes (ex. généraliste et client/ESN) sont des documents distincts à garder.
-- "doublon_de" : OBLIGATOIRE pour une copie moins bonne à supprimer : le nom exact du fichier examiné qu'on garde à sa place ; sinon null.
-Règles du propriétaire (elles priment sur tout ce qui précède quand elles disent autre chose) :
-{RULES}{owner_extra}
-{confidence}
-- "raison" : une phrase courte.
-- Le champ "fichier" doit reprendre EXACTEMENT le nom donné après "###". Réponds pour CHAQUE fichier.
-
-Fichiers à examiner :
-
-{chr(10).join(blocks)}
-"""
+    return (
+        f"Tu fais le ménage dans les documents personnels de {SETTINGS['proprietaire']}, "
+        f"rangés par thèmes dans son {drive_label}. Nous sommes le {datetime.now():%d/%m/%Y}.\n"
+        f"Les dossiers par thèmes ne gardent que les documents officiels ou personnels encore d'actualité. "
+        f"Le reste part dans « {archive} » (au même chemin) s'il peut encore servir de preuve, sinon à la corbeille.\n"
+        "\n"
+        f"Dossier relu : « {folder} ». Tous ses fichiers, pour repérer les doublons et les versions plus récentes :\n"
+        f"{files}\n"
+        "\n"
+        'Pour chaque fichier examiné plus bas, "decision" vaut :\n'
+        "- \"garder\" : SEULEMENT un document officiel ou personnel encore d'actualité : pièce d'identité, passeport, "
+        "permis, carte grise ou autre titre encore valable ; acte d'état civil, livret de famille ; diplôme, titre "
+        "professionnel ; RIB et attestations encore valables (assurance, droits, Sécurité sociale) ; contrat signé "
+        "encore en cours (bail, travail, prêt, assurance, mutuelle, abonnement) avec ses conditions particulières ; "
+        "acte notarié, titre de propriété (l'acte de vente où il est acheteur), règlement de copropriété, diagnostics "
+        "et plans d'un logement encore possédé ; décision ou courrier encore utile d'une administration (impôts, "
+        "URSSAF, CAF, Sécurité sociale, préfecture, tribunal) ; dossier ou démarche en cours, avec ses formulaires "
+        "remplis et ses pièces ; CV et profil professionnel récents ou encore d'actualité (les versions de l'année en "
+        "cours ou de l'année précédente, ainsi que les déclinaisons les plus récentes du dossier : généraliste, "
+        "freelance, client/ESN…) ; compte rendu, résultat ou ordonnance médicaux de moins de deux ans ; avis d'impôt, "
+        "bulletin de paie, relevé bancaire, facture ou justificatif de l'auto-entreprise de l'année en cours ou de "
+        "l'année précédente.\n"
+        '- "archiver" : un document officiel, un CV ou une preuve qui ne sert plus au quotidien : pièce périmée ou '
+        "remplacée par une plus récente, ancien CV manifestement obsolète (datant de plusieurs années ou remplacé par "
+        "une version plus récente du même type), contrat terminé, ancien logement ou ancien employeur, dossier clos, "
+        "ancien document médical ; avis d'impôt, bulletin de paie, relevé, facture ou justificatif plus anciens ; "
+        "facture d'achat d'un bien (preuve d'achat, garantie).\n"
+        '- "supprimer" (corbeille) : ce qui n\'est pas un document officiel et ne sert plus : reçu de paiement, '
+        "ticket de caisse, bon de retrait, confirmation de commande, de souscription, d'inscription ou de "
+        "réservation, preuve de dépôt, avis de réception ou suivi d'un recommandé ou d'un colis, accusé de réception, "
+        "billet ou événement passé, devis non signé, test Covid, publicité, newsletter, conditions générales (de "
+        "vente, d'utilisation), notice, mentions légales, politique de confidentialité, document générique qui ne le "
+        "concerne pas personnellement, formulaire vierge, capture d'écran, brouillon, code, QR code, pré-demande, "
+        "convocation ou rendez-vous passés ; ou copie moins bonne d'un autre fichier examiné plus bas (le même "
+        "document : scan plus flou, photo d'un document déjà scanné, version incomplète).\n"
+        "- Un reçu, une confirmation, un accusé ou un avis de réception, une preuve de dépôt ou un suivi n'est pas "
+        "un document officiel, même quand il vient d'une administration ou concerne un contrat en cours : "
+        '"supprimer".\n'
+        "- Un contrat signé (prêt, bail, assurance, mutuelle, abonnement, travail) et le logement qu'il concerne "
+        "restent en cours tant que la liste ne montre pas leur fin (résiliation, vente où il est vendeur, état des "
+        "lieux de sortie, dernier remboursement, contrat plus récent qui le remplace) : sans cette preuve, "
+        '"garder". Un prêt immobilier court jusqu\'à sa dernière échéance.\n'
+        "- Une démarche aboutie ne garde que son résultat : quand le document obtenu est dans la liste (nouvelle "
+        "carte, nouveau titre, contrat signé), les pièces qui ont servi à l'obtenir ne servent plus : pré-demande, "
+        "récépissé, timbre fiscal, convocation, attestation de stage ou de présence, formulaire, devis, déclaration "
+        'de perte ou de vol, accusé de réception : "supprimer". Le résultat, lui, reste : le titre, la carte, et '
+        "toute décision ou lettre d'une administration (retrait ou retour de points, suspension, avis) se garde ou "
+        "s'archive, jamais à la corbeille. Un timbre fiscal de plus d'un an ne sert plus.\n"
+        "- Jamais \"supprimer\" une pièce d'identité, un acte d'état civil (extrait d'acte de naissance, livret de "
+        "famille), un diplôme, un contrat signé, une décision d'une administration ou d'un tribunal, un bulletin de "
+        "paie, un avis d'impôt, ni une facture ou un justificatif de l'auto-entreprise, sauf une copie moins bonne "
+        "du même document (même pièce, même page) : archive-les plutôt. Un extrait d'acte et le livret de famille "
+        "sont deux documents différents.\n"
+        '- Dans le doute entre "garder" et "archiver" : archiver, rien n\'y est perdu.\n'
+        "- Plusieurs versions d'un même document : garder la meilleure (la plus récente encore valable, complète et "
+        "lisible), archiver les anciennes, supprimer les copies moins bonnes. Le recto et le verso d'un même document "
+        "ne sont pas des doublons. Pour les CV, plusieurs déclinaisons récentes (ex. généraliste et client/ESN) "
+        "sont des documents distincts à garder.\n"
+        '- "doublon_de" : OBLIGATOIRE pour une copie moins bonne à supprimer : le nom exact du fichier examiné '
+        "qu'on garde à sa place ; sinon null.\n"
+        "Règles du propriétaire (elles priment sur tout ce qui précède quand elles disent autre chose) :\n"
+        f"{RULES}{owner_extra}\n"
+        f"{confidence}\n"
+        '- "raison" : une phrase courte.\n'
+        '- Le champ "fichier" doit reprendre EXACTEMENT le nom donné après "###". Réponds pour CHAQUE fichier.\n'
+        "\n"
+        "Fichiers à examiner :\n"
+        "\n"
+        f"{chr(10).join(blocks)}\n"
+    )
 
 
 def theme_walk(
@@ -372,7 +416,8 @@ def _due_for_rule_migration(files: dict[str, dict[str, Any]], before: int) -> se
         due |= {k for k, e in files.items() if e.get("engine") and e.get("state") in ("kept", "pending")}
     if before < 6:
         buying = re.compile(
-            r"acte de vente|promesse|compromis|offre d'achat|lettre d'intention|financement|prêt immobilier|copropriété|diagnostic",
+            r"acte de vente|promesse|compromis|offre d'achat|lettre d'intention"
+            r"|financement|prêt immobilier|copropriété|diagnostic",
             re.I,
         )
         places = {_entry_loc(k, e) for k, e in files.items() if buying.search(nfc(os.path.basename(e["path"])))}
@@ -446,14 +491,18 @@ def _spare_no_trash_pending(state: dict[str, Any], later: list[Any]) -> bool:
             entry.update(decision="archiver", proposal="supprimer")
         if mine:
             log(
-                f"review: {len(mine)} decision(s) to trash in {place(root)} go into its archive instead: nothing is trashed there"
+                f"review: {len(mine)} decision(s) to trash in {place(root)} go into its archive instead: "
+                "nothing is trashed there"
             )
             later.append(
                 (
                     "revu",
                     place(root),
                     {
-                        "detail": f"{len(mine)} document(s) proposé(s) pour la corbeille partent plutôt aux archives : {kept_from_trash(root)}"
+                        "detail": (
+                            f"{len(mine)} document(s) proposé(s) pour la corbeille partent plutôt aux archives : "
+                            f"{kept_from_trash(root)}"
+                        )
                     },
                 )
             )
@@ -461,7 +510,8 @@ def _spare_no_trash_pending(state: dict[str, Any], later: list[Any]) -> bool:
 
 
 class _BilanLines:
-    """The bilan cut into journal lines of REVIEW_BILAN_LINE characters of JSON at most: a big folder goes on in the next line."""
+    """The bilan cut into journal lines of REVIEW_BILAN_LINE characters of JSON at most:
+    a big folder goes on in the next line."""
 
     def __init__(self) -> None:
         self.done: list[list[dict[str, Any]]] = []
@@ -862,7 +912,8 @@ class Review:
             return
         words = ("à archiver", "à supprimer") if trial else ("archivé(s)", "supprimé(s)")
         summary = (
-            f"{len(verdicts)} document(s) relu(s) : {counts['garder']} gardé(s), {counts['archiver']} {words[0]}, {counts['supprimer']} {words[1]}"
+            f"{len(verdicts)} document(s) relu(s) : {counts['garder']} gardé(s), "
+            f"{counts['archiver']} {words[0]}, {counts['supprimer']} {words[1]}"
             + (f", {unanswered_count} sans réponse" if unanswered_count else "")
             + (" ; essai : rien n'a bougé" if trial else "")
         )
@@ -938,7 +989,8 @@ class Review:
             del self.files[key]
         if sweep.get("files"):
             log(
-                f"REVU    every theme folder read: {sweep['files']} document(s), {sweep.get('archiver', 0)} to archive, {sweep.get('supprimer', 0)} to trash"
+                f"REVU    every theme folder read: {sweep['files']} document(s), "
+                f"{sweep.get('archiver', 0)} to archive, {sweep.get('supprimer', 0)} to trash"
             )
             if CLEANUP != "on" or after_rules:
                 self.state.pop("bilan", None)
@@ -954,7 +1006,8 @@ class Review:
                     for d in ("archiver", "supprimer")
                 )
                 notify(
-                    f"Relecture d'essai des dossiers terminée : {len(decided)} documents relus, {a} à archiver et {s} à supprimer proposés, "
+                    f"Relecture d'essai des dossiers terminée : {len(decided)} documents relus, "
+                    f"{a} à archiver et {s} à supprimer proposés, "
                     "rien n'a bougé. Le détail est dans le journal d'activité"
                 )
 

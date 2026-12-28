@@ -1,17 +1,18 @@
-"""Activity journal and step report of the file sorting, read by the Dashboard's System tab (convention of the home server: its
-docs/architecture.md, « Activity journal » and « Step report »). Only `sort.py --decide`, on the server, writes them: the server is their
-single writer, and what the Mac does comes back in results.json, logged at the server's next pass. Elsewhere PATH stays None.
+"""Activity journal and step report of the file sorting, read by the Dashboard's System tab (convention of the home
+server: its docs/architecture.md, « Activity journal » and « Step report »). Only `sort.py --decide`, on the server,
+writes them: the server is their single writer, and what the Mac does comes back in results.json, logged at the server's
+next pass. Elsewhere PATH stays None.
 
-Journal (activity.jsonl in the data folder): one JSON event per line, appended (JSONL, UTF-8, one write per event): {"time", "action",
-"object"} plus, when not empty, "from", "to", "detail", "engine", "model", "confidence" and "run". object, from and to are cut at 300
-characters, detail at 1,000. The texts are French (the owner reads them) and may hold file names: the file stays private (mode 600) and
-never feeds a notification. Past 5 MB it is rewritten (a temporary file in the same folder, then a rename) with the events of the last
-90 days, 20,000 lines at most.
-Step report (run-status.json): {"time": the start of the run, "steps": {"<workflow step id>": "ok" | "skipped" | "running" | "failed" |
-"failed: <message>"}}, rewritten atomically at each change, so that a run that dies leaves the step it was at. The message is French,
-200 characters at most, without a file name.
-Neither ever raises: a journal or a report that cannot be written must not stop the sorting (the error is printed once, to the
-service's journal).
+Journal (activity.jsonl in the data folder): one JSON event per line, appended (JSONL, UTF-8, one write per event):
+{"time", "action", "object"} plus, when not empty, "from", "to", "detail", "engine", "model", "confidence" and "run".
+object, from and to are cut at 300 characters, detail at 1,000. The texts are French (the owner reads them) and may
+hold file names: the file stays private (mode 600) and never feeds a notification. Past 5 MB it is rewritten (a
+temporary file in the same folder, then a rename) with the events of the last 90 days, 20,000 lines at most.
+Step report (run-status.json): {"time": the start of the run, "steps": {"<workflow step id>": "ok" | "skipped" |
+"running" | "failed" | "failed: <message>"}}, rewritten atomically at each change, so that a run that dies leaves the
+step it was at. The message is French, 200 characters at most, without a file name.
+Neither ever raises: a journal or a report that cannot be written must not stop the sorting (the error is printed once,
+to the service's journal).
 """
 
 import datetime
@@ -24,7 +25,8 @@ from typing import Any
 PATH: str | None = None  # the journal; None: nothing is written
 MAX_BYTES, KEEP_DAYS, KEEP_LINES = 5_000_000, 90, 20_000
 LIMITS = {"object": 300, "from": 300, "to": 300, "detail": 1000}
-rotated = False  # once per run: 20,000 long lines may stay above 5 MB, and rewriting the file at every event would be wasteful
+# Once per run: 20,000 long lines may stay above 5 MB, and rewriting every event would waste I/O.
+rotated = False
 complained: set[str] = set()  # writes that failed and were already reported
 
 
@@ -106,7 +108,7 @@ def _failing() -> str:
 
 
 def failed(obj: str, detail: str) -> None:
-    """« échec » of a whole run, once per series: the runs that fail after it add nothing until one goes through (recovered)."""
+    """« échec » of a whole run, once per series: later failures add nothing until one succeeds (recovered)."""
     if not PATH:
         return
     try:
@@ -140,8 +142,8 @@ def recovered(obj: str) -> None:
 
 
 class Report:
-    """The step report of one run. steps: the workflow's step ids in order (a failure outside any running step goes to the first one
-    without a state); path None: nothing is written."""
+    """The step report of one run. steps: workflow step ids in order (an outside failure goes to the first unset step);
+    path None: nothing is written."""
 
     def __init__(self, path: str | None, steps: Iterable[str], time: str | None = None) -> None:
         self.path, self.order, self.time = path, list(steps), time or RUN
@@ -161,7 +163,7 @@ class Report:
         return next((s for s, v in self.steps.items() if v == "running"), None)
 
     def fail(self, message: str, step: str | None = None) -> None:
-        """The step given, else the one running, else the first one without a state, fails with this message (French, no file name)."""
+        """Fail the given step, else the running one, else the first unset step (French message, no file name)."""
         step = step or self.current() or next((s for s in self.order if s not in self.steps), None)
         self.steps = {
             s: v for s, v in self.steps.items() if v != "running" or s == step

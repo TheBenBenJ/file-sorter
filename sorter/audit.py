@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Tidiness audit, without AI: counts what is not tidy in iCloud and the Drive.
 
-Writes tidiness-state.json (read by the Dashboard). Since 22/11/2026 (ticket 36) nothing in it asks Benjamin for a manual action:
-« total » is 0 and the lists the Dashboard shows (vrac, noms, a_trier_vieux, telechargements_vieux) are empty, because a file the sorting
-cannot place stays in « 00 À trier » (or in ~/Downloads) on purpose. The loose files and the names outside the convention are kept as
-« vrac_info » and « noms_info », for the record.
+Writes tidiness-state.json (read by the Dashboard). Since 22/11/2026 (ticket 36) nothing in it asks Benjamin for a
+manual action: « total » is 0 and the lists the Dashboard shows (vrac, noms, a_trier_vieux, telechargements_vieux) are
+empty, because a file the sorting cannot place stays in « 00 À trier » (or in ~/Downloads) on purpose. The loose files
+and the names outside the convention are kept as « vrac_info » and « noms_info », for the record.
 The archive (« 90 Archives » of iCloud and of the Drive) is not audited: the sorting's review moves there, at the same
 path and under the same name, what is no longer current, so a file loose in its theme folder is loose there too, and
 nothing in it waits for anyone (Benjamin, 20/11/2026: « ce ne sont que des éléments qui devraient être archivés »).
@@ -79,10 +79,12 @@ def audit() -> dict[str, Any]:
             if rel == "." and fs:
                 loose += [f"{label}/{f}" for f in fs]
             names += [f"{label}/{rel}/{f}" for f in fs if SUSPECT_NAME.search(f)]
-    # No alert for something to do by hand (Benjamin, ticket 36, 22/11/2026: « si on ne trouve pas où ranger, on met dans à trier »): what waits
-    # in an inbox or in ~/Downloads is where the sorting leaves what it cannot place, so it is no longer reported, and the loose files and
-    # the doubtful names are kept in the state for the record only (the review archives what is no longer current by itself).
-    # The keys are read by the Dashboard: they stay as they are (French, like the others); « total » is what the Dashboard shows as to do.
+    # No alert for something to do by hand (Benjamin, ticket 36, 22/11/2026: « si on ne trouve pas où ranger, on met
+    # dans à trier »): what waits in an inbox or in ~/Downloads is where the sorting leaves what it cannot place, so it
+    # is no longer reported, and the loose files and doubtful names are kept in the state for the record only (the
+    # review archives what is no longer current by itself).
+    # The keys are read by the Dashboard: they stay as they are (French, like the others); « total » is what the
+    # Dashboard shows as to do.
     return {
         "date": datetime.now().isoformat(timespec="minutes"),
         "vrac": [],
@@ -102,5 +104,6 @@ if __name__ == "__main__":
         json.dump(state, handle, ensure_ascii=False, indent=1)
     os.replace(tmp, OUTPUT)
     print(
-        f"nothing to do by hand; for the record: {len(state['vrac_info'])} loose, {len(state['noms_info'])} with a name outside the convention"
+        f"nothing to do by hand; for the record: {len(state['vrac_info'])} loose, "
+        f"{len(state['noms_info'])} with a name outside the convention"
     )

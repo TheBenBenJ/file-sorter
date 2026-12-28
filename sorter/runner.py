@@ -147,7 +147,8 @@ def batch(files: list[str], moved: list[str], kept: list[str]) -> None:
             elif not DRY:
                 save_kept(src)
             log(
-                f"GARDÉ   {name}  (confidence {conf:.2f}, proposed: {answer.get('destination')}) — {answer.get('raison')}"
+                f"GARDÉ   {name}  (confidence {conf:.2f}, "
+                f"proposed: {answer.get('destination')}) — {answer.get('raison')}"
             )
             continue
         base = DRIVE if name.lower().endswith(OFFICE) else ICLOUD
@@ -238,12 +239,16 @@ def _reconcile_plan(
                     os.path.basename(action["source"]["chemin"]),
                     {
                         "src": place(action["source"]["racine"], os.path.dirname(action["source"]["chemin"])),
-                        "detail": f"relecture {'arrêtée' if CLEANUP == 'off' else 'revenue à son essai'} : retiré du plan, le Mac ne le fera pas",
+                        "detail": (
+                            f"relecture {'arrêtée' if CLEANUP == 'off' else 'revenue à son essai'} : "
+                            "retiré du plan, le Mac ne le fera pas"
+                        ),
                     },
                 )
             )
             log(
-                f"review: {action['type']} {action['source']['chemin']} withdrawn from the Mac's plan (FILE_SORTER_CLEANUP={CLEANUP})"
+                f"review: {action['type']} {action['source']['chemin']} withdrawn from the Mac's plan "
+                f"(FILE_SORTER_CLEANUP={CLEANUP})"
             )
         elif time.time() - action.get("cree_le", 0) < 7 * 86400:
             ctx.actions.append(action)
@@ -530,7 +535,8 @@ def decide() -> None:
     REPORT.finish()
     if ctx.failures:
         log(
-            f"ERREUR  {len(ctx.failures)} move(s) in the Drive failed, retried on the next pass: {', '.join(ctx.failures)}"
+            f"ERREUR  {len(ctx.failures)} move(s) in the Drive failed, "
+            f"retried on the next pass: {', '.join(ctx.failures)}"
         )
         sys.exit(1)
 
@@ -600,7 +606,9 @@ def _apply_ranger(action: dict[str, Any], src: str, roots: dict[str, str], moved
     moved.append(f"{os.path.basename(target)} → {dest}")
     prefix = "Drive/" if action["cible"]["racine"] == "drive" else ""
     log(
-        f"RANGÉ   {os.path.basename(src)}  ->  {prefix}{os.path.relpath(target, roots[action['cible']['racine']])}  ({action.get('confiance', 0):.2f}) — {action.get('raison', '')}"
+        f"RANGÉ   {os.path.basename(src)}  ->  "
+        f"{prefix}{os.path.relpath(target, roots[action['cible']['racine']])}  "
+        f"({action.get('confiance', 0):.2f}) — {action.get('raison', '')}"
     )
 
 
@@ -616,7 +624,8 @@ def _apply_archiver(action: dict[str, Any], src: str, roots: dict[str, str]) -> 
     prune(os.path.dirname(src), roots[action["source"]["racine"]])
     prefix = "Drive/" if action["cible"]["racine"] == "drive" else ""
     log(
-        f"ARCHIVÉ {os.path.basename(src)}  ->  {prefix}{os.path.relpath(target, roots[action['cible']['racine']])} — {action.get('raison', '')}"
+        f"ARCHIVÉ {os.path.basename(src)}  ->  "
+        f"{prefix}{os.path.relpath(target, roots[action['cible']['racine']])} — {action.get('raison', '')}"
     )
 
 
@@ -817,6 +826,7 @@ def run_cli() -> None:
     unknown = [a for a in args if a not in ("--dry-run", "--decide", "--apply", "--deposit")]
     if unknown:
         sys.exit(
-            f"unknown argument {unknown[0]}: sort.py [--dry-run] | --decide | --apply | --deposit <icloud|drive> <path> <file>"
+            f"unknown argument {unknown[0]}: sort.py [--dry-run] | --decide | --apply "
+            "| --deposit <icloud|drive> <path> <file>"
         )
     {"decide": decide, "apply": apply_plan, "deposit": deposit}.get(ROLE, main)()
