@@ -19,7 +19,7 @@ Operational guide for modifying `file-sorter` cleanly and safely. Full behavior 
 | `sorter/rename.py` | Bulk renaming helper (`python3 -m sorter.rename plan\|apply\|undo`) |
 | `sorter/apply_plan.py` | Standalone tidying plan applier (`python3 -m sorter.apply_plan verify\|apply\|undo`) |
 | `tests/test_sorter.py`, `tests/test_models_and_files.py` | Offline `python3 -I` test suites (run in `.github/workflows/ci.yml`) |
-| `pyproject.toml` | Ruff linter and formatter configuration (PEP 8, Python 3.14 target, 120-char line length) |
+| `pyproject.toml` | Ruff and strict mypy configuration (Python 3.14 target, 120-char line length) |
 
 ## 2. Invariant Rules & Engineering Standards
 - **Root entrypoint**: never rename or move `sort.py` (invoked directly by systemd/launchd jobs and the Mac relay). Keep `sort.py` re-exports intact.
@@ -32,7 +32,7 @@ Operational guide for modifying `file-sorter` cleanly and safely. Full behavior 
 - **Push directly to `main`, no pull request** (Benjamin, 26/11/2026), after every check: a green push to `main` deploys automatically.
 - **Validation**: before every commit, run:
   ```sh
-  ruff check . && ruff format --check .
+  ruff check . && ruff format --check . && mypy .
   python3 -m py_compile sort.py sorter/*.py tests/test_*.py
   python3 -I tests/test_models_and_files.py
   python3 -I tests/test_sorter.py

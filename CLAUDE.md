@@ -17,7 +17,7 @@ Automatic filing and review of personal documents across iCloud Drive and Google
    - Update `README.md`, `CLAUDE.md`, and `AGENTS.md` whenever architecture, AI providers, entrypoints, or tests change.
 5. **Required checks before every commit**:
    ```sh
-   ruff check . && ruff format --check .
+   ruff check . && ruff format --check . && mypy .
    python3 -m py_compile sort.py sorter/*.py tests/test_*.py
    python3 -I tests/test_models_and_files.py
    python3 -I tests/test_sorter.py   # full sandbox suite (runs in Linux CI)
