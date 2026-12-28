@@ -4,7 +4,6 @@ line-length = 120
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "C901", "PLR0912", "PLR0913", "PLR0915", "BLE001"]
-ignore = ["E501"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12

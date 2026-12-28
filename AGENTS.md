@@ -29,7 +29,7 @@ Operational guide for modifying `file-sorter` cleanly and safely. Full behavior 
 - **Language**: 100% of code, filenames, comments, docstrings, tests, docs, and commit messages in **English**.
 - **Tests & docs**: every new rule, safeguard, or bug fix requires offline tests in `tests/test_*.py`, and `README.md`/`CLAUDE.md`/`AGENTS.md` must stay up to date.
 - **Privacy & secrets**: never commit real `settings.json`, `convention.md`, `rules.md`, `review-rules.md`, `data/`, logs, or private filenames.
-- **Push directly to `main`, no pull request** (Benjamin, 26/11/2026), after every check: a green push to `main` deploys automatically.
+- **Pull requests** (Benjamin, 15/12/2026): use one dedicated branch and pull request per development, link the ticket and checks, merge after applicable CI passes without waiting for human approval, then verify deployment. If CI explicitly skips all changed paths, record the skipped CI and run local checks. Never push directly to `main` or `production`.
 - **Validation**: before every commit, run:
   ```sh
   ruff check . && ruff format --check . && mypy .

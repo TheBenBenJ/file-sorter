@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Renames existing iCloud documents according to convention.md.
 
-  python3 -m sorter.rename plan [<folder prefix>]  -> proposes names (Claude), writes data/rename-plan.json + .tsv, touches nothing
+  python3 -m sorter.rename plan [<folder prefix>]
+      -> proposes names (Claude), writes data/rename-plan.json + .tsv, touches nothing
   python3 -m sorter.rename apply                   -> applies the plan, undo journal in data/rename-undo.json
   python3 -m sorter.rename undo                    -> restores the old names
 Environment: ROOT (another folder than iCloud, e.g. the Drive), SUFFIX (separate plan and undo files, e.g. "-drive"),
@@ -113,11 +114,13 @@ def propose(rel: str, files: list[str]) -> list[dict[str, Any]]:
                 else "(pas de texte : déduis du nom, ou lis-le avec Read si c'est un PDF ou une image : " + p + ")"
             )
         )
-    prompt = f"""Renomme les fichiers du dossier "{rel}" (documents de {SETTINGS["proprietaire"]}) selon cette convention :
+    prompt = f"""Renomme les fichiers du dossier "{rel}" (documents de {SETTINGS["proprietaire"]}) \
+selon cette convention :
 
 {CONVENTION}
 Le dossier donne le thème : ne répète pas son nom dans le fichier sauf si c'est l'émetteur.
-Si le nom respecte déjà la convention, renvoie-le à l'identique. N'invente pas de date : prends-la dans le contenu ou dans le nom actuel, sinon utilise la forme sans date.
+Si le nom respecte déjà la convention, renvoie-le à l'identique. N'invente pas de date : prends-la dans le contenu \
+ou dans le nom actuel, sinon utilise la forme sans date.
 Le champ "fichier" reprend EXACTEMENT le nom donné après "###". Réponds pour chaque fichier.
 
 {chr(10).join(blocks)}
@@ -235,7 +238,8 @@ def apply() -> None:
     with open(UNDO, "w", encoding="utf-8") as handle:
         json.dump(undo_log, handle, ensure_ascii=False, indent=1)
     print(
-        f"{sum('vers' in u for u in undo_log)} renamed, {sum('corbeille' in u for u in undo_log)} duplicates sent to the Trash"
+        f"{sum('vers' in u for u in undo_log)} renamed, "
+        f"{sum('corbeille' in u for u in undo_log)} duplicates sent to the Trash"
     )
 
 

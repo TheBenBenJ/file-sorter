@@ -106,7 +106,8 @@ class Unread(str):
 def unread(path: str) -> Unread:
     ext = os.path.splitext(path)[1].lower() or "sans extension"
     return Unread(
-        f"Contenu illisible (format {ext}) : décide d'après le nom du fichier, sa date et les autres fichiers du dossier."
+        f"Contenu illisible (format {ext}) : décide d'après le nom du fichier, "
+        "sa date et les autres fichiers du dossier."
     )
 
 
@@ -121,7 +122,9 @@ def prompt(tree: Sequence[str], blocks: Sequence[str], local: bool = False) -> s
         '- "confiance" : ta certitude sur la destination et le nom que tu proposes, de 0 (au hasard) à 1 (certain). '
         'Si tu n\'es pas sûr, mets moins de 0.7 : le fichier restera dans "00 À trier".'
         if local
-        else '- "confiance" entre 0 et 1. Si tu n\'es pas sûr, mets moins de 0.7 : le fichier restera dans "00 À trier".'
+        else (
+            '- "confiance" entre 0 et 1. Si tu n\'es pas sûr, mets moins de 0.7 : le fichier restera dans "00 À trier".'
+        )
     )
     return f"""Tu ranges les documents personnels de {SETTINGS["proprietaire"]} dans son iCloud Drive.
 
@@ -129,9 +132,12 @@ Dossiers existants (chemins relatifs, à réutiliser tels quels) :
 {chr(10).join("- " + f for f in tree)}
 
 Règles :
-- "destination" = un dossier de la liste ci-dessus. Tu peux ajouter UN niveau de sous-dossier sous un dossier existant si c'est clairement utile (ex. "50 Travail/Auto-entrepreneur/Factures 2026/T4" pour une facture d'octobre 2026 ; trimestres T1=jan-mars, T2=avr-juin, T3=juil-sept, T4=oct-déc).
+- "destination" = un dossier de la liste ci-dessus. Tu peux ajouter UN niveau de sous-dossier sous un dossier existant \
+si c'est clairement utile (ex. "50 Travail/Auto-entrepreneur/Factures 2026/T4" pour une facture d'octobre 2026 ; \
+trimestres T1=jan-mars, T2=avr-juin, T3=juil-sept, T4=oct-déc).
 {RULES}
-- "nouveau_nom" : TOUJOURS fourni, conforme à la convention ci-dessous (null uniquement si le nom actuel la respecte déjà exactement).
+- "nouveau_nom" : TOUJOURS fourni, conforme à la convention ci-dessous \
+(null uniquement si le nom actuel la respecte déjà exactement).
 
 {CONVENTION}
 {confidence}
@@ -200,7 +206,8 @@ def _build_cloud_blocks(items: Sequence[tuple[str, str | None]], question: Quest
             if readable != path:
                 shutil.copy(path, readable)
             blocks.append(
-                f"### {name}\nPas de texte extractible : lis-le avec l'outil Read à ce chemin exact : {readable}{question.read_hint}"
+                f"### {name}\nPas de texte extractible : lis-le avec l'outil Read à ce chemin exact : "
+                f"{readable}{question.read_hint}"
             )
     return blocks
 
@@ -544,20 +551,23 @@ def ask_local(
             remaining = current + [x for grp in queue for x in grp]
             missing.update({p: f"injoignable, {type(exc).__name__}" for p in remaining})
             log(
-                f"{tag}local model unavailable: {type(exc).__name__} {str(exc)[:150]}, {len(remaining)} file(s) without its answer"
+                f"{tag}local model unavailable: {type(exc).__name__} {str(exc)[:150]}, "
+                f"{len(remaining)} file(s) without its answer"
             )
             break
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             missing.update({p: f"réponse illisible, {type(exc).__name__}" for p in current})
             log(
-                f"{tag}local model's answer unreadable for {len(current)} file(s): {type(exc).__name__} {str(exc)[:150]}"
+                f"{tag}local model's answer unreadable for {len(current)} file(s): "
+                f"{type(exc).__name__} {str(exc)[:150]}"
             )
             continue
         answers.update(found)
         groups.append(current)
         missing.update({p: "absent de sa réponse" for p in current if p not in found})
         log(
-            f"{tag}local model {LOCAL_MODEL}: {len(found)} of {len(current)} file(s) answered, {prompt_tokens} prompt tokens"
+            f"{tag}local model {LOCAL_MODEL}: {len(found)} of {len(current)} file(s) answered, "
+            f"{prompt_tokens} prompt tokens"
         )
     return answers, missing, groups
 
@@ -615,7 +625,8 @@ def compare(
             log(f"shadow: {name}  {MODEL}={described(ref)}  local={described(loc)}")
     if same + differ + none:
         log(
-            f"shadow: {same + differ + none} file(s) with text compared: {same} the same, {differ} different, {none} without a local answer"
+            f"shadow: {same + differ + none} file(s) with text compared: "
+            f"{same} the same, {differ} different, {none} without a local answer"
         )
 
 

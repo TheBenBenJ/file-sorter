@@ -249,7 +249,8 @@ def dedupe(files: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
                 to_trash(path)
             if ROLE != "decide":
                 log(
-                    f"DOUBLON {os.path.basename(path)}  (identical to {os.path.relpath(known[digest], ICLOUD)}) -> Trash"
+                    f"DOUBLON {os.path.basename(path)}  "
+                    f"(identical to {os.path.relpath(known[digest], ICLOUD)}) -> Trash"
                 )
         else:
             known[digest] = path

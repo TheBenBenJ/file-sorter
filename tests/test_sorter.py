@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Checks of file-sorter, offline and without touching anything real: python3 -I tests/test_sorter.py
-The server's pass (sort.py --decide) runs in a sandbox: a copy of the code with the example settings, fake iCloud and Drive folders, a fake
-claude that answers from a table, a fake local model (the home server's OpenAI API, its /tokenize included) that answers from another,
-a fake rclone that moves inside the fake Drive. Checked: the activity journal and the step report the Dashboard reads (sorter/activity.py), pass
-after pass: decisions, moves in the Drive, the Mac's results, a failing model, a failing Drive; the shadow mode of the server's unit
-(FILE_SORTER_SHADOW=1: Claude decides, the local model is compared), then the local model deciding for the files with text, its batches
-measured against its 16k-token slot, and the local model down; last, the review of the theme folders (keep, archive, trash): its trial,
-its guards (thresholds, copies, what it never reads), the trial lifted, the Mac carrying out archiver and supprimer (sort.py --apply,
-a fake trash), the models or a mount out of reach, and its rules of 05/11/2026 evening (from 0.7 out of the folder, the trash from 0.9
-and the archive below, three hours of rest, a folder read again whole under new rules); and what the iPhone saves into the Drive without a folder (Chrome's
-« Enregistré depuis Chrome », the Drive's root), sorted like an inbox.
+The server's pass (sort.py --decide) runs in a sandbox: a copy of the code with the example settings, fake iCloud and
+Drive folders, a fake claude that answers from a table, a fake local model (the home server's OpenAI API, its /tokenize
+included) that answers from another, a fake rclone that moves inside the fake Drive. Checked: the activity journal and
+the step report the Dashboard reads (sorter/activity.py), pass after pass: decisions, moves in the Drive, the Mac's
+results, a failing model, a failing Drive; the shadow mode of the server's unit (FILE_SORTER_SHADOW=1: Claude decides,
+the local model is compared), then the local model deciding for the files with text, its batches measured against its
+16k-token slot, and the local model down; last, the review of the theme folders (keep, archive, trash): its trial, its
+guards (thresholds, copies, what it never reads), the trial lifted, the Mac carrying out archiver and supprimer
+(sort.py --apply, a fake trash), the models or a mount out of reach, and its rules of 05/11/2026 evening (from 0.7 out
+of the folder, the trash from 0.9 and the archive below, three hours of rest, a folder read again whole under new
+rules); and what the iPhone saves into the Drive without a folder (Chrome's « Enregistré depuis Chrome », the Drive's
+root), sorted like an inbox.
 The French file names and texts below are test data, as the owner's would be."""
 
 import contextlib
@@ -56,7 +58,8 @@ with tempfile.TemporaryDirectory() as t:
     )
     ev = json.loads(Path(activity.PATH).read_text())
     check(
-        "journal: one event per line, from and to, empty fields left out, detail cut at 1,000, confidence within 0 to 1",
+        "journal: one event per line, from and to, empty fields left out, "
+        "detail cut at 1,000, confidence within 0 to 1",
         ev["from"] == "iCloud/00 À trier"
         and ev["to"].endswith("a.pdf")
         and "empty" not in ev
@@ -119,9 +122,10 @@ with tempfile.TemporaryDirectory() as t:
 
 
 class Local(http.server.BaseHTTPRequestHandler):
-    """The local model as sort.py reaches it. /tokenize: a token per two characters. A question: for each file of the prompt, the answer
-    the table answers holds for it (none for a file it does not hold). down: 503; refuse_over: a question about more files is refused as
-    longer than the slot (400). Each question answered is kept in asked: the files, the prompt's tokens and the answer's reserve."""
+    """The local model as sort.py reaches it. /tokenize: a token per two characters. A question: for each file of the
+    prompt, the answer the table answers holds for it (none for a file it does not hold). down: 503; refuse_over: a
+    question about more files is refused as longer than the slot (400). Each question answered is kept in asked: the
+    files, the prompt's tokens and the answer's reserve."""
 
     down, refuse_over, answers, asked = False, None, {}, []
 
@@ -187,16 +191,31 @@ for example, real in (
 (fake / "claude").write_text(f"""#!{sys.executable}
 import json, os, re, sys
 if os.environ.get("FAKE_CLAUDE_FAIL"):   # what the CLI prints when the subscription's usage limit is reached
-    sys.exit(print(json.dumps({{"type": "result", "is_error": True, "api_error_status": 429, "api_error": "usage_limit_reached",
-                                "result": "You've hit your 5-hour limit · resets 9:30pm (Europe/Paris)", "usage": {{"input_tokens": 0}}}})) or 1)
+    sys.exit(print(json.dumps({{
+        "type": "result",
+        "is_error": True,
+        "api_error_status": 429,
+        "api_error": "usage_limit_reached",
+        "result": "You've hit your 5-hour limit · resets 9:30pm (Europe/Paris)",
+        "usage": {{"input_tokens": 0}},
+    }})) or 1)
 prompt = sys.argv[sys.argv.index("-p") + 1]
 answers = json.load(open(os.environ["FAKE_ANSWERS"], encoding="utf-8"))
 names = re.findall(r"^### (.+)$", prompt, re.M)
-open(os.environ["FAKE_CLAUDE_LOG"], "a", encoding="utf-8").write(json.dumps(names) + "\\n")   # the files Claude was asked about
+# The files Claude was asked about.
+open(os.environ["FAKE_CLAUDE_LOG"], "a", encoding="utf-8").write(json.dumps(names) + "\\n")
 if os.environ.get("FAKE_CLAUDE_PROMPTS"):   # the whole question and the folders Claude may read
-    open(os.environ["FAKE_CLAUDE_PROMPTS"], "a", encoding="utf-8").write(json.dumps({{"prompt": prompt, "dirs": [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--add-dir"]}}) + "\\n")
-if os.environ.get("FAKE_CLAUDE_FAIL_ON") in names:   # a file the API refuses (an image it cannot process): the whole question fails
-    sys.exit(print(json.dumps({{"type": "result", "is_error": True, "api_error": "invalid_request_error", "result": "Could not process image"}})) or 1)
+    dirs = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--add-dir"]
+    open(os.environ["FAKE_CLAUDE_PROMPTS"], "a", encoding="utf-8").write(
+        json.dumps({{"prompt": prompt, "dirs": dirs}}) + "\\n"
+    )
+if os.environ.get("FAKE_CLAUDE_FAIL_ON") in names:   # a file the API refuses (an image it cannot process)
+    sys.exit(print(json.dumps({{
+        "type": "result",
+        "is_error": True,
+        "api_error": "invalid_request_error",
+        "result": "Could not process image",
+    }})) or 1)
 found = [{{"fichier": n, **answers[n]}} for n in names if n in answers]
 print(json.dumps({{"structured_output": {{"fichiers": found}}}}))
 """)
@@ -257,7 +276,8 @@ def claude_asked():
 
 
 def run(*args, **env):
-    """One pass of sort.py, by default as the server's unit runs it from 04/11/2026: Claude decides, the local model is compared."""
+    """One pass of sort.py, by default as the server's unit runs it from 04/11/2026:
+    Claude decides, the local model is compared."""
     e = {
         "PATH": f"{fake}:/usr/bin:/bin",
         "HOME": str(home),
@@ -341,7 +361,8 @@ ev = events()
 check("pass 1: the pass goes through", p.returncode == 0 or print(p.stderr[-2000:]))
 e = by(ev, "rangé", "Contrat client.docx")
 check(
-    "pass 1: an editable document filed by the server in the Drive: « rangé » with where from, where to, the model and its confidence",
+    "pass 1: an editable document filed by the server in the Drive: "
+    "« rangé » with where from, where to, the model and its confidence",
     e
     and e["from"] == "Google Drive/00 À trier"
     and e["to"] == "Google Drive/50 Travail/2026-10-01 Client - Contrat.docx"
@@ -422,7 +443,8 @@ check(
 )
 check(
     "shadow: one line per file the two would not file the same way, folder or name",
-    "shadow: Scan facture.txt  haiku=50 Travail/2026-10-31 EDF - Facture.txt (0.93)  local=50 Travail/2026-10-31 EDF - Facture électricité.txt (0.90)"
+    "shadow: Scan facture.txt  haiku=50 Travail/2026-10-31 EDF - Facture.txt (0.93)  "
+    "local=50 Travail/2026-10-31 EDF - Facture électricité.txt (0.90)"
     in shadow
     and any(
         x.startswith("shadow: 2026-10-01 Objet - photo.txt  haiku=stays (0.50")
@@ -477,7 +499,8 @@ claude_asked()
 p = run("--decide", FAKE_CLAUDE_FAIL="1")
 new = events()[n:]
 check(
-    "model down: the pass fails at the step « decide », French message without a file name, the cause read from Claude's answer",
+    "model down: the pass fails at the step « decide », "
+    "French message without a file name, the cause read from Claude's answer",
     p.returncode != 0
     and report()["steps"]["decide"] == "failed: limite d'usage de Claude atteinte, reprise vers 21:30"
     and report()["steps"]["inboxes"] == "ok",
@@ -571,7 +594,8 @@ check(
 sent = Local.asked[0]["body"]
 files_schema = sent["response_format"]["json_schema"]["schema"]["properties"]["fichiers"]
 check(
-    "local model: strict schema, one answer per file, the names asked only, temperature 0, no thinking, no tool, the line on « confiance »",
+    "local model: strict schema, one answer per file, the names asked only, "
+    "temperature 0, no thinking, no tool, the line on « confiance »",
     sent["response_format"]["json_schema"]["strict"] is True
     and files_schema["minItems"] == files_schema["maxItems"] == 1
     and files_schema["items"]["properties"]["fichier"]["enum"] == ["Ordonnance.txt"]
@@ -632,7 +656,8 @@ answer({name: ("50 Travail", f"2026-10-31 EDF - Facture {name[8:10]}.txt", 0.9, 
 
 
 def batches(folders):
-    """One pass on the twelve invoices with a tree of that many folders: [(files, prompt tokens, answer's reserve)] of each question."""
+    """One pass on the twelve invoices with a tree of that many folders:
+    [(files, prompt tokens, answer's reserve)] of each question."""
     shutil.rmtree(icloud / "40 Logement", ignore_errors=True)
     for i in range(folders):
         (icloud / "40 Logement" / f"Dossier {i:04d}").mkdir(parents=True, exist_ok=True)
@@ -644,7 +669,8 @@ def batches(folders):
 
 p, seen = batches(150)
 print(
-    f"measure: 150 folders, 2,500 characters a file: {[x[0] for x in seen]} files a question, prompts of {[x[1] for x in seen]} tokens"
+    f"measure: 150 folders, 2,500 characters a file: {[x[0] for x in seen]} files a question, "
+    f"prompts of {[x[1] for x in seen]} tokens"
 )
 check(
     "batches: a usual tree, 5 files a question, each within the slot",
@@ -654,7 +680,8 @@ check(
 )
 p, seen = batches(700)
 print(
-    f"measure: 700 folders, 2,500 characters a file: {[x[0] for x in seen]} files a question, prompts of {[x[1] for x in seen]} tokens"
+    f"measure: 700 folders, 2,500 characters a file: {[x[0] for x in seen]} files a question, "
+    f"prompts of {[x[1] for x in seen]} tokens"
 )
 check(
     "batches: a big tree, fewer files a question (3 here), each within the slot",
@@ -678,7 +705,8 @@ check(
     p.returncode == 0 and max(x[0] for x in seen) <= 2 and sum(x[0] for x in seen) == 12,
 )
 
-# ---- the review of the theme folders: keep, archive or trash what is already filed (FILE_SORTER_CLEANUP: trial by default, then on) ----
+# ---- the review of the theme folders: keep, archive or trash what is already filed
+# (FILE_SORTER_CLEANUP: trial by default, then on) ----
 R = T / "review"
 icloud2, drive2, data2 = R / "icloud", R / "drive", R / "data"
 for d in (
@@ -866,7 +894,8 @@ check(
 )
 check("review, trial: a file of no more use « à supprimer »", by(ev, "à supprimer", "Pré-demande ANTS.txt"))
 check(
-    "review, trial: kept, a copy of a file its model did not see, a decision not sure enough, and one of two copies naming each other",
+    "review, trial: kept, a copy of a file its model did not see, "
+    "a decision not sure enough, and one of two copies naming each other",
     not any(
         by(ev, a, n)
         for a in ("à archiver", "à supprimer")
@@ -877,7 +906,8 @@ check(
     ),
 )
 check(
-    "review, trial: the files with text to the local model even under the shadow, the others to Claude, the copy to none",
+    "review, trial: the files with text to the local model even under the shadow, "
+    "the others to Claude, the copy to none",
     [sorted(x["names"]) for x in Local.asked]
     == [
         sorted(
@@ -895,7 +925,8 @@ check(
 sent = Local.asked[0]["body"]
 item = sent["response_format"]["json_schema"]["schema"]["properties"]["fichiers"]["items"]["properties"]
 check(
-    "review, trial: the question names the folder and lists all its files; strict schema, the reason before the decision, a closed list",
+    "review, trial: the question names the folder and lists all its files; "
+    "strict schema, the reason before the decision, a closed list",
     "Dossier relu : « 10 Identité & Banque/Identité »" in sent["messages"][0]["content"]
     and "- Permis B.jpg (1 Ko)" in sent["messages"][0]["content"]
     and list(item) == ["fichier", "raison", "decision", "doublon_de", "confiance"]
@@ -942,12 +973,14 @@ check(
 )
 e = by(ev, "à archiver", "Conditions générales.txt")
 check(
-    "review, trial: nothing of the Drive to the trash: its terms of use « à archiver », saying why, like the old contract",
+    "review, trial: nothing of the Drive to the trash: "
+    "its terms of use « à archiver », saying why, like the old contract",
     e
     and e["from"] == "Google Drive/50 Travail/Contrats"
     and e["to"] == "Google Drive/90 Archives/50 Travail/Contrats"
     and e["detail"]
-    == "essai, rien n'a bougé : conditions d'utilisation génériques ; à l'archive plutôt qu'à la corbeille : rien n'est supprimé dans le Drive"
+    == "essai, rien n'a bougé : conditions d'utilisation génériques ; "
+    "à l'archive plutôt qu'à la corbeille : rien n'est supprimé dans le Drive"
     and not by(ev, "à supprimer", "Conditions générales.txt")
     and not [x for x in ev if x["action"] == "à supprimer" and x["from"].startswith("Google Drive")]
     and by(ev, "à archiver", "2019-01-01 Ancien employeur - Contrat.txt")["to"]
@@ -955,7 +988,8 @@ check(
 )
 asked_names = {n for x in Local.asked for n in x["names"]} | {n for x in claude_asked() for n in x}
 check(
-    "review: never the photos, the archive, a folder not numbered, the root, a code project, the inboxes, nor a file of the last two days",
+    "review: never the photos, the archive, a folder not numbered, the root, "
+    "a code project, the inboxes, nor a file of the last two days",
     not asked_names & (set(never) | {"Nouveau.txt"})
     and not [x for x in ev if x["object"] in never or x["object"] == "Nouveau.txt"],
 )
@@ -968,7 +1002,8 @@ check(
     "review, trial: the end of the first walk notified once, counts only, no file name",
     notified
     == [
-        "Tri des fichiers Relecture d'essai des dossiers terminée : 28 documents relus, 16 à archiver et 5 à supprimer proposés, rien n'a bougé. "
+        "Tri des fichiers Relecture d'essai des dossiers terminée : "
+        "28 documents relus, 16 à archiver et 5 à supprimer proposés, rien n'a bougé. "
         "Le détail est dans le journal d'activité"
     ],
 )
@@ -981,9 +1016,11 @@ check(
 )
 
 
-# the bilan: what review.json holds, folder by folder, in the unit's journal, once per REVIEW_BILAN (the coding agents cannot open it)
+# The bilan: what review.json holds, folder by folder, in the unit's journal, once per REVIEW_BILAN
+# (the coding agents cannot open it).
 def bilan(out):
-    """The BILAN lines of a pass: {(root, folder): {name: [code, …]}}, the parts (i, n, characters of JSON) and the totals."""
+    """The BILAN lines of a pass: {(root, folder): {name: [code, …]}},
+    the parts (i, n, characters of JSON) and the totals."""
     found, parts = {}, []
     for i, total, js in re.findall(r"BILAN   (\d+)/(\d+) (.+)$", out, re.M):
         parts.append((int(i), int(total), len(js)))
@@ -1010,7 +1047,8 @@ p = bilan_again()
 found, parts, end = bilan(p.stdout)
 idf, ctr = found.get(("icloud", "10 Identité & Banque/Identité"), {}), found.get(("drive", "50 Travail/Contrats"), {})
 check(
-    "bilan: each document of the theme folders with what becomes of it, from review.json, no model asked, nothing in the journal",
+    "bilan: each document of the theme folders with what becomes of it, "
+    "from review.json, no model asked, nothing in the journal",
     p.returncode == 0
     and not Local.asked
     and not claude_asked()
@@ -1029,7 +1067,8 @@ check(
     == [
         "a",
         0.95,
-        "conditions d'utilisation génériques ; à l'archive plutôt qu'à la corbeille : rien n'est supprimé dans le Drive",
+        "conditions d'utilisation génériques ; "
+        "à l'archive plutôt qu'à la corbeille : rien n'est supprimé dans le Drive",
     ]
     and found.get(("icloud", "60 Achats/Commandes"), {}).get("Nouveau.txt") == ["n"]
     or print(p.stdout[-3000:]),
@@ -1042,7 +1081,8 @@ check(
 p = bilan_again(FILE_SORTER_REVIEW_BILAN_LINE="500")  # short lines: a folder goes on in the next one
 split, parts, end2 = bilan(p.stdout)
 check(
-    "bilan: past its length a line goes on in the next one, a folder split too, each part numbered; the same bilan put together",
+    "bilan: past its length a line goes on in the next one, a folder split too, "
+    "each part numbered; the same bilan put together",
     p.returncode == 0
     and split == found
     and end2 == end
@@ -1052,7 +1092,8 @@ check(
     and sum('"f":"50 Travail/Factures 2019"' in line for line in p.stdout.splitlines() if "BILAN" in line) > 1,
 )
 
-# what the trial proposed to trash in the Drive before the owner's rule of 06/11/2026 goes into its archive instead, said once
+# What the trial proposed to trash in the Drive before the owner's rule of 06/11/2026
+# goes into its archive instead, said once.
 st = rstate()
 key = next(k for k, e in st["files"].items() if e["path"].endswith("Conditions générales.txt"))
 st["files"][key].update(decision="supprimer", proposal="supprimer")
@@ -1069,7 +1110,8 @@ check(
         (
             "revu",
             "Google Drive",
-            "1 document(s) proposé(s) pour la corbeille partent plutôt aux archives : rien n'est supprimé dans le Drive",
+            "1 document(s) proposé(s) pour la corbeille partent plutôt aux archives : "
+            "rien n'est supprimé dans le Drive",
         )
     ],
 )
@@ -1095,7 +1137,9 @@ check(
     e
     and e["to"] == "Google Drive/90 Archives/50 Travail/Contrats"
     and e["detail"]
-    == "conditions d'utilisation génériques ; à l'archive plutôt qu'à la corbeille : rien n'est supprimé dans le Drive ; archivé par le serveur dans le Drive"
+    == "conditions d'utilisation génériques ; "
+    "à l'archive plutôt qu'à la corbeille : rien n'est supprimé dans le Drive ; "
+    "archivé par le serveur dans le Drive"
     and (drive2 / "90 Archives/50 Travail/Contrats/Conditions générales.txt").exists()
     and not (contracts_dir / "Conditions générales.txt").exists()
     and not by(new, "supprimé", "Conditions générales.txt")
@@ -1139,7 +1183,8 @@ check(
     == {"racine": "icloud", "chemin": "10 Identité & Banque/Identité/CNI recto.jpg"},
 )
 
-# while the Mac has not applied them, its documents are not read again, nor what the server already moved (the mount a few minutes behind)
+# While the Mac has not applied them, its documents are not read again, nor what the server
+# already moved (the mount a few minutes behind).
 write(identity_dir / "Attestation.txt", "Attestation de domicile pour la préfecture, 2024. ")
 write(contracts_dir / "Avenant.txt", "Avenant au contrat de prestation du client, 2026. ")
 lagging = contracts_dir / "2019-01-01 Ancien employeur - Contrat.txt"
@@ -1169,7 +1214,8 @@ for _ in range(2):
     p = rrun("--decide", FILE_SORTER_CLEANUP="on")
 asked_names = {n for x in Local.asked for n in x["names"]} | {n for x in claude_asked() for n in x}
 check(
-    "review, on: a small folder read again for a new document, without what waits for the Mac nor what the server already moved",
+    "review, on: a small folder read again for a new document, "
+    "without what waits for the Mac nor what the server already moved",
     p.returncode == 0 and asked_names == set(kept_names) and len(rplan()["actions"]) == before,
 )
 lagging.unlink()
@@ -1238,7 +1284,8 @@ check(
     ),
 )
 check(
-    "Mac: a folder left empty goes (Ancien bail), a theme's first sub-folders stay even empty (Factures 2019, Logement)",
+    "Mac: a folder left empty goes (Ancien bail), "
+    "a theme's first sub-folders stay even empty (Factures 2019, Logement)",
     not lease_dir.exists() and invoices_dir.is_dir() and (icloud2 / "20 Administratif" / "Logement").is_dir(),
 )
 check(
@@ -1277,7 +1324,8 @@ check(
     not [e for e in st["files"].values() if e.get("state") == "pending"],
 )
 
-# a new document in a small folder: read again with the others; the models out of reach: the review waits an hour, the inboxes do not
+# A new document in a small folder: read again with the others; the models out of reach:
+# the review waits an hour, the inboxes do not.
 write(identity_dir / "Carte identité scan.txt", "Carte nationale d'identité délivrée le 02/05/2024, scan. ")
 os.utime(identity_dir / "Carte identité scan.txt", (old, old))
 st["rest_until"] = 0
@@ -1288,7 +1336,8 @@ n = len(revents())
 p = rrun("--decide", FILE_SORTER_CLEANUP="on", FAKE_CLAUDE_FAIL="1")
 Local.down = False
 check(
-    "review: the models out of reach, the review waits an hour, the step says why without a file name, the pass goes through",
+    "review: the models out of reach, the review waits an hour, "
+    "the step says why without a file name, the pass goes through",
     p.returncode == 0
     and rreport()["steps"]["decide"]
     == "failed: relecture des dossiers en pause une heure : limite d'usage de Claude atteinte, reprise vers 21:30"
@@ -1328,7 +1377,8 @@ check(
     ),
 )
 
-# the filing of the inboxes: the archive is not offered as a destination, and a pass with files to decide leaves the review aside
+# The filing of the inboxes: the archive is not offered as a destination,
+# and a pass with files to decide leaves the review aside.
 write(icloud2 / "00 À trier" / "Ordonnance.txt", "Ordonnance du docteur Martin, 04/11/2026. ")
 answer({"Ordonnance.txt": ("30 Santé", "2026-11-04 Dr Martin - Ordonnance.txt", 0.9, "ordonnance")})
 st = rstate()
@@ -1420,7 +1470,8 @@ check(
     and (purchases_dir / "Bon de commande.txt").exists()
     and not [a for a in rplan()["actions"] if a["source"]["chemin"].endswith("Bon de commande.txt")],
 )
-# names that only differ by punctuation are never taken for each other; a copy named only in its reason; a copy that names none
+# Names that only differ by punctuation are never taken for each other;
+# a copy named only in its reason; a copy that names none.
 tickets_dir = icloud2 / "70 Sport & Loisirs" / "Billets"
 tickets_dir.mkdir(parents=True)
 for i, name in enumerate(
@@ -1484,7 +1535,8 @@ check(
     p.returncode == 0 and [x["action"] for x in new] == ["revu"] and "Permis D.jpg" in claude_asked()[0],
 )
 
-# a folder of more than ten documents, ten or fewer once those going to the archive are set aside: a new one is read with those that stay
+# A folder of more than ten documents, ten or fewer once those going to the archive
+# are set aside: a new one is read with those that stay.
 cards_dir = icloud2 / "70 Sport & Loisirs" / "Cartes"
 cards_dir.mkdir(parents=True)
 olds, keeps = [f"Ancienne carte {i}.txt" for i in range(6)], [f"Carte {c}.txt" for c in "ABCDE"]
@@ -1513,7 +1565,8 @@ p = rrun("--decide", FILE_SORTER_CLEANUP="yes")
 asked = {n for x in Local.asked for n in x["names"]}
 content = "".join(x["body"]["messages"][0]["content"] for x in Local.asked)
 check(
-    "review: a new document read with those that stay, the folder whole once those going to the archive are set aside, these not listed",
+    "review: a new document read with those that stay, the folder whole once those "
+    "going to the archive are set aside, these not listed",
     p.returncode == 0
     and asked == set(keeps) | {"Nouvelle carte.txt"}
     and "- Carte A.txt" in content
@@ -1531,7 +1584,8 @@ answers.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
 
 
 def later_pass(hours):
-    """A pass of the review some hours after the last one (its pause over, its documents without an answer due again)."""
+    """A pass of the review some hours after the last one
+    (its pause over, its documents without an answer due again)."""
     st = rstate()
     st.update(rest_until=0, pause_until=0, cursor=None)
     for e in st["files"].values():
@@ -1553,7 +1607,8 @@ def tries(name):
 
 asked = [later_pass(h)[1] for h in (0, 1, 24, 24)]
 check(
-    "review: a document Claude always refuses is asked alone after two tries, and the one asked with it is read at last",
+    "review: a document Claude always refuses is asked alone after two tries, "
+    "and the one asked with it is read at last",
     asked == [[["Bad.jpg", "Good.jpg"]], [["Bad.jpg", "Good.jpg"]], [["Bad.jpg"]], [["Good.jpg"]]]
     and tries("Bad.jpg") == ("unanswered", 3, None)
     and tries("Good.jpg")[0] == "kept",
@@ -1576,9 +1631,9 @@ check(
     "review: no file left behind by the atomic writes", not list(data2.glob("*.tmp")) and not list(data2.glob(".*.tmp"))
 )
 
-# ---- the rules of 05/11/2026 evening (ticket 14): from 0.7 a document the model wants out leaves its folder, to the trash from 0.9 and
-# into the archive below; a document modified in the last three hours waits; a folder where a document stayed under the former rules is
-# read again whole ----
+# ---- the rules of 05/11/2026 evening (ticket 14): from 0.7 a document the model wants out leaves its folder,
+# to the trash from 0.9 and into the archive below; a document modified in the last three hours waits; a folder
+# where a document stayed under the former rules is read again whole ----
 N = T / "rules"
 icloud4, drive4, data4 = N / "icloud", N / "drive", N / "data"
 bank_dir, identity4_dir = icloud4 / "10 Identité & Banque" / "Banque", icloud4 / "10 Identité & Banque" / "Identité"
@@ -1686,7 +1741,8 @@ claude_asked()
 p = run("--decide", **nenv)
 ev = nevents()
 check(
-    "rules: under new rules, a folder where a document stayed for lack of certainty is read again whole at once, the walk starting over",
+    "rules: under new rules, a folder where a document stayed for lack of certainty "
+    "is read again whole at once, the walk starting over",
     p.returncode == 0
     and "review: new rules, 1 folder(s) read again (3 document(s))" in p.stdout
     and nstate()["rules"] == 8
@@ -1695,12 +1751,14 @@ check(
     or print(p.stdout[-3000:], p.stderr[-3000:]),
 )
 check(
-    "rules: a lesser copy wanted in the trash at 0.75 goes to the archive, saying why; a proposal already in the journal is not repeated",
+    "rules: a lesser copy wanted in the trash at 0.75 goes to the archive, saying why; "
+    "a proposal already in the journal is not repeated",
     [(x["action"], x["object"]) for x in ev]
     == [("revu", "iCloud/10 Identité & Banque/Banque"), ("à archiver", "2013-11-27 Banque - RIB.txt")]
     and ev[0]["detail"] == "3 document(s) relu(s) : 1 gardé(s), 2 à archiver, 0 à supprimer ; essai : rien n'a bougé"
     and ev[1]["detail"]
-    == "essai, rien n'a bougé : copie moins bonne de « 2024-01-10 Banque - RIB.txt » : ancien RIB, remplacé par celui de 2024 ; "
+    == "essai, rien n'a bougé : copie moins bonne de « 2024-01-10 Banque - RIB.txt » : "
+    "ancien RIB, remplacé par celui de 2024 ; "
     "à l'archive plutôt qu'à la corbeille, faute de certitude"
     and ev[1]["to"] == "iCloud/90 Archives/10 Identité & Banque/Banque",
 )
@@ -1716,7 +1774,8 @@ check(
     and any("- Récent.txt (1 Ko)" in x["body"]["messages"][0]["content"] for x in Local.asked),
 )
 check(
-    "rules: from 0.7 out of the folder; the copy of a card going to the archive follows it there, the trash only from 0.9, below 0.7 it stays",
+    "rules: from 0.7 out of the folder; the copy of a card going to the archive follows it there, "
+    "the trash only from 0.9, below 0.7 it stays",
     [x["detail"] for x in new if x["action"] == "revu"]
     == ["8 document(s) relu(s) : 3 gardé(s), 4 à archiver, 1 à supprimer ; essai : rien n'a bougé"]
     and sorted(x["object"] for x in new if x["action"] == "à archiver")
@@ -1728,7 +1787,8 @@ check(
 )
 st = nstate()["files"]
 check(
-    "rules: of two copies naming each other one stays, also when the other goes to the archive; the model's own decision is kept",
+    "rules: of two copies naming each other one stays, "
+    "also when the other goes to the archive; the model's own decision is kept",
     st[rel_key(identity4_dir / "2026 CNI scan.jpg")]["decision"] == "garder"
     and st[rel_key(identity4_dir / "2026 CNI.jpg")]["decision"] == "archiver"
     and st[rel_key(identity4_dir / "2018 CNI recto.jpeg")]["proposal"] == "supprimer"
@@ -1749,7 +1809,8 @@ check(
     p.returncode == 0
     and notified
     == [
-        "Tri des fichiers Relecture d'essai des dossiers terminée : 11 documents relus, 6 à archiver et 1 à supprimer proposés, "
+        "Tri des fichiers Relecture d'essai des dossiers terminée : "
+        "11 documents relus, 6 à archiver et 1 à supprimer proposés, "
         "rien n'a bougé. Le détail est dans le journal d'activité"
     ],
 )
@@ -1773,7 +1834,8 @@ check(
     },
 )
 
-# ---- the rules of 06/11/2026: only official documents still current stay; every document kept is asked again, several folders a pass ----
+# ---- the rules of 06/11/2026: only official documents still current stay;
+# every document kept is asked again, several folders a pass ----
 OFFICIAL = T / "official"
 icloud5, drive5, data5 = OFFICIAL / "icloud", OFFICIAL / "drive", OFFICIAL / "data"
 license5_dir, invoices5_dir = (
@@ -1878,7 +1940,8 @@ oev = (
     else []
 )
 check(
-    "rules of 06/11: every document a model decided is asked again at once, what leaves included, the walk starting over; what cannot be read too, on its name",
+    "rules of 06/11: every document a model decided is asked again at once, "
+    "what leaves included, the walk starting over; what cannot be read too, on its name",
     p.returncode == 0
     and "review: new rules, 3 folder(s) read again (6 document(s))" in p.stdout
     and json.loads((data5 / "review.json").read_text(encoding="utf-8"))["rules"] == 8
@@ -1895,7 +1958,8 @@ check(
     or print(p.stdout[-3000:], p.stderr[-2000:]),
 )
 check(
-    "rules of 06/11: several folders read in one pass, each in its « revu »; the receipts and the acknowledgement « à supprimer »",
+    "rules of 06/11: several folders read in one pass, each in its « revu »; "
+    "the receipts and the acknowledgement « à supprimer »",
     [x["object"] for x in oev if x["action"] == "revu"]
     == [
         "iCloud/10 Identité & Banque/Banque",
@@ -1929,11 +1993,15 @@ sent = next(x for x in Local.asked if "### Cora - Ticket de caisse.txt" in x["bo
     "messages"
 ][0]["content"]
 check(
-    "rules of 06/11: the question keeps only official documents still current, a receipt or an acknowledgement is none, in doubt the archive",
+    "rules of 06/11: the question keeps only official documents still current, "
+    "a receipt or an acknowledgement is none, in doubt the archive",
     '"garder" : SEULEMENT un document officiel ou personnel encore d\'actualité' in sent
     and "CV et profil professionnel récents ou encore d'actualité" in sent
     and 'Dans le doute entre "garder" et "archiver" : archiver' in sent
-    and "Un reçu, une confirmation, un accusé ou un avis de réception, une preuve de dépôt ou un suivi n'est pas un document officiel"
+    and (
+        "Un reçu, une confirmation, un accusé ou un avis de réception, "
+        "une preuve de dépôt ou un suivi n'est pas un document officiel"
+    )
     in sent
     and "restent en cours tant que la liste ne montre pas leur fin" in sent
     and "Une démarche aboutie ne garde que son résultat" in sent
@@ -1942,7 +2010,8 @@ check(
     and "projet d'achat" not in sent,
 )
 
-# later the same day: the rule on purchases without their deed, given and withdrawn; from rules 4 or 5, only the folders of a purchase are read again
+# Later the same day: the rule on purchases without their deed, given and withdrawn;
+# from rules 4 or 5, only the folders of a purchase are read again.
 project5_dir, health5_dir = (
     icloud5 / "20 Administratif" / "Logement" / "Projet abandonné",
     icloud5 / "30 Santé" / "Suivi",
@@ -1978,7 +2047,8 @@ p = run(
     FAKE_DRIVE=str(drive5),
 )
 check(
-    "rules of 06/11, later: from rules 4 or 5, only the folders of a purchase are read again whole, the others keep their decisions",
+    "rules of 06/11, later: from rules 4 or 5, only the folders of a purchase are read again whole, "
+    "the others keep their decisions",
     p.returncode == 0
     and "review: new rules, 2 folder(s) read again (3 document(s))" in p.stdout
     and {n for x in Local.asked for n in x["names"]}
@@ -1986,8 +2056,9 @@ check(
     or print(p.stdout[-2500:]),
 )
 
-# the owner's rules kept by the home server (review-rules.md) join rules.md: when they change, everything is read again; nothing to the
-# trash in iCloud either under FILE_SORTER_NO_TRASH=1 (the home server's unit since the owner's choice of 06/11/2026 evening)
+# The owner's rules kept by the home server (review-rules.md) join rules.md: when they change, everything is read
+# again; nothing to the trash in iCloud either under FILE_SORTER_NO_TRASH=1 (the home server's unit since the owner's
+# choice of 06/11/2026 evening).
 owner_code = T / "code-owner"
 shutil.copytree(code, owner_code)
 (owner_code / "review-rules.md").write_text(
@@ -2027,7 +2098,8 @@ oev = [json.loads(x) for x in (data5 / "activity.jsonl").read_text(encoding="utf
 st5 = json.loads((data5 / "review.json").read_text(encoding="utf-8"))
 sent = "".join(x["body"]["messages"][0]["content"] for x in Local.asked)
 check(
-    "owner's rules of the home server: in the question after rules.md; when they change, everything a model decided is read again",
+    "owner's rules of the home server: in the question after rules.md; "
+    "when they change, everything a model decided is read again",
     p.returncode == 0
     and "review: the owner's rules changed, 5 folder(s) read again (9 document(s))" in p.stdout
     and "- Santé : tout ce qui concerne ma santé se garde, c'est mon historique médical." in sent
@@ -2035,13 +2107,15 @@ check(
     or print(p.stdout[-2500:]),
 )
 check(
-    "FILE_SORTER_NO_TRASH=1: what the trial proposed to trash in iCloud goes into the archive, said once, the new decisions too",
+    "FILE_SORTER_NO_TRASH=1: what the trial proposed to trash in iCloud goes into the archive, "
+    "said once, the new decisions too",
     [(x["action"], x["object"], x["detail"]) for x in oev if x["action"] == "revu" and x["object"] == "iCloud"]
     == [
         (
             "revu",
             "iCloud",
-            "5 document(s) proposé(s) pour la corbeille partent plutôt aux archives : rien n'est supprimé, par précaution",
+            "5 document(s) proposé(s) pour la corbeille partent plutôt aux archives : "
+            "rien n'est supprimé, par précaution",
         )
     ]
     and not [x for x in oev if x["action"] == "à supprimer"]
@@ -2059,7 +2133,8 @@ check(
     ),
 )
 
-# ---- what the iPhone saves into the Drive without a folder: Chrome's « Enregistré depuis Chrome » and the Drive's root, sorted too ----
+# ---- what the iPhone saves into the Drive without a folder:
+# Chrome's « Enregistré depuis Chrome » and the Drive's root, sorted too ----
 C = T / "chrome"
 icloud3, drive3, data3 = C / "icloud", C / "drive", C / "data"
 chrome = drive3 / unicodedata.normalize("NFD", "Enregistré depuis Chrome")  # as a mount may show it: « é » decomposed

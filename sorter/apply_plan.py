@@ -2,7 +2,8 @@
 """Applies a tidying plan (JSON produced by the audit of a folder) in iCloud.
 
   python3 -m sorter.apply_plan verify tidy-plan.json [tidy-plan2.json …]  -> checks, touches nothing
-  python3 -m sorter.apply_plan apply tidy-plan.json [tidy-plan2.json …]   -> moves / renames / sends to the Trash, writes an undo journal in data/
+  python3 -m sorter.apply_plan apply tidy-plan.json [tidy-plan2.json …]
+      -> moves / renames / sends to the Trash, writes an undo journal in data/
   python3 -m sorter.apply_plan undo data/undo-tidy-<date>.json            -> puts the moved files back
 ROOT=<folder> works on another root than iCloud (the Drive, for example).
 """
@@ -122,7 +123,8 @@ def apply_ops(ops: list[dict[str, Any]]) -> None:
     with open(name, "w", encoding="utf-8") as handle:
         json.dump(journal, handle, ensure_ascii=False, indent=1)
     print(
-        f"{sum('vers' in j for j in journal)} moved/renamed, {sum('corbeille' in j for j in journal)} sent to the Trash; undo: {name}"
+        f"{sum('vers' in j for j in journal)} moved/renamed, "
+        f"{sum('corbeille' in j for j in journal)} sent to the Trash; undo: {name}"
     )
 
 
