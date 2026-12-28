@@ -10,7 +10,7 @@ class DriveError(RuntimeError):
     """Raised when an rclone operation on Google Drive fails."""
 
 
-def rclone(*args):
+def rclone(*args: str) -> str:
     try:
         res = subprocess.run(["rclone", *args], capture_output=True, text=True, timeout=300)
     except subprocess.TimeoutExpired:
@@ -20,8 +20,9 @@ def rclone(*args):
     return res.stdout
 
 
-def drive_unique(folder, name):
+def drive_unique(folder: str, name: str) -> str:
     """Pick a non-colliding filename in a Drive folder queried directly via rclone."""
+    assert DRIVE_RCLONE is not None
     try:
         taken = {nfc(n.rstrip("/")) for n in rclone("lsf", "--max-depth", "1", DRIVE_RCLONE + folder).splitlines()}
     except DriveError as exc:
@@ -35,8 +36,9 @@ def drive_unique(folder, name):
     return candidate
 
 
-def drive_move(src, folder, name):
+def drive_move(src: str, folder: str, name: str) -> str:
     """Move and rename a file inside Google Drive in one rclone call; returns Drive-relative path."""
+    assert DRIVE_RCLONE is not None
     target = f"{folder}/{drive_unique(folder, name)}"
     rclone("moveto", DRIVE_RCLONE + os.path.relpath(src, DRIVE), DRIVE_RCLONE + target)
     return target

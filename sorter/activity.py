@@ -18,28 +18,30 @@ import datetime
 import json
 import os
 import sys
+from collections.abc import Iterable
+from typing import Any
 
-PATH = None  # the journal; None: nothing is written
+PATH: str | None = None  # the journal; None: nothing is written
 MAX_BYTES, KEEP_DAYS, KEEP_LINES = 5_000_000, 90, 20_000
 LIMITS = {"object": 300, "from": 300, "to": 300, "detail": 1000}
 rotated = False  # once per run: 20,000 long lines may stay above 5 MB, and rewriting the file at every event would be wasteful
-complained = set()  # writes that failed and were already reported
+complained: set[str] = set()  # writes that failed and were already reported
 
 
-def now():
+def now() -> str:
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 RUN = now()  # the start of this run: the "run" of its events, the "time" of its report
 
 
-def complain(what, e):
+def complain(what: str, e: BaseException) -> None:
     if what not in complained:
         complained.add(what)
         print(f"{what} not written: {type(e).__name__} {e}", file=sys.stderr, flush=True)
 
 
-def log(action, obj, src=None, dst=None, **fields):
+def log(action: str, obj: str, src: str | None = None, dst: str | None = None, **fields: Any) -> None:
     """Appends one event: src and dst become "from" and "to"; empty fields are left out."""
     global rotated
     if not PATH:
@@ -73,8 +75,10 @@ def log(action, obj, src=None, dst=None, **fields):
         complain("activity journal", e)
 
 
-def rotate():
+def rotate() -> None:
     """Keeps the events of the last 90 days, the last 20,000 at most. An unreadable line is dropped."""
+    if not PATH:
+        return
     since = datetime.datetime.now().astimezone() - datetime.timedelta(days=KEEP_DAYS)
     kept = []
     with open(PATH, encoding="utf-8", errors="replace") as f:
@@ -94,13 +98,14 @@ def rotate():
             os.remove(tmp)
 
 
-def _failing():
+def _failing() -> str:
+    assert PATH is not None
     return os.path.join(
         os.path.dirname(PATH), f".{os.path.basename(PATH)}.failing"
     )  # the start of a series of failed runs
 
 
-def failed(obj, detail):
+def failed(obj: str, detail: str) -> None:
     """« échec » of a whole run, once per series: the runs that fail after it add nothing until one goes through (recovered)."""
     if not PATH:
         return
@@ -114,7 +119,7 @@ def failed(obj, detail):
     log("échec", obj, detail=detail)
 
 
-def recovered(obj):
+def recovered(obj: str) -> None:
     """A run that went through after failed ones: « rétabli », once."""
     if not PATH:
         return
@@ -138,23 +143,24 @@ class Report:
     """The step report of one run. steps: the workflow's step ids in order (a failure outside any running step goes to the first one
     without a state); path None: nothing is written."""
 
-    def __init__(self, path, steps, time=None):
-        self.path, self.order, self.time, self.steps = path, list(steps), time or RUN, {}
+    def __init__(self, path: str | None, steps: Iterable[str], time: str | None = None) -> None:
+        self.path, self.order, self.time = path, list(steps), time or RUN
+        self.steps: dict[str, str] = {}
 
-    def set(self, step, state, message=None):
+    def set(self, step: str, state: str, message: str | None = None) -> None:
         value = f"{state}: {' '.join(str(message).split())[:200]}" if message else state
         if self.steps.get(step) != value:
             self.steps[step] = value
             self.write()
 
-    def running(self, step):
+    def running(self, step: str) -> None:
         self.set(step, "running")
 
-    def current(self):
+    def current(self) -> str | None:
         """The step running, or None."""
         return next((s for s, v in self.steps.items() if v == "running"), None)
 
-    def fail(self, message, step=None):
+    def fail(self, message: str, step: str | None = None) -> None:
         """The step given, else the one running, else the first one without a state, fails with this message (French, no file name)."""
         step = step or self.current() or next((s for s in self.order if s not in self.steps), None)
         self.steps = {
@@ -165,12 +171,12 @@ class Report:
         else:
             self.write()
 
-    def finish(self):
+    def finish(self) -> None:
         """The end of a run that went through: a step still marked running is done."""
         self.steps = {s: "ok" if v == "running" else v for s, v in self.steps.items()}
         self.write()
 
-    def write(self):
+    def write(self) -> None:
         if not self.path:
             return
         tmp = os.path.join(os.path.dirname(self.path), f".{os.path.basename(self.path)}.tmp")

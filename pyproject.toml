@@ -13,3 +13,15 @@ max-complexity = 12
 max-args = 6
 max-branches = 12
 max-statements = 50
+
+[tool.mypy]
+python_version = "3.14"
+explicit_package_bases = true
+ignore_missing_imports = true
+follow_imports = "silent"
+show_error_codes = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+disallow_untyped_defs = true
+check_untyped_defs = true
+exclude = ['^tests/']

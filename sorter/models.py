@@ -11,6 +11,8 @@ import tempfile
 import unicodedata
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from sorter import activity
 from sorter.config import (
@@ -82,7 +84,14 @@ FILING_ITEM = {
 class Question:
     """Batch question definition shared between Claude and the local OpenAI-compatible model."""
 
-    def __init__(self, prompt_fn, schema, item, dirs, read_hint=""):
+    def __init__(
+        self,
+        prompt_fn: Callable[..., str],
+        schema: dict[str, Any],
+        item: dict[str, Any],
+        dirs: Sequence[str],
+        read_hint: str = "",
+    ) -> None:
         self.prompt = prompt_fn
         self.schema = schema
         self.item = item
@@ -94,20 +103,20 @@ class Unread(str):
     """Sentinel text passed to the local model when a document's format cannot be read directly."""
 
 
-def unread(path):
+def unread(path: str) -> Unread:
     ext = os.path.splitext(path)[1].lower() or "sans extension"
     return Unread(
         f"Contenu illisible (format {ext}) : décide d'après le nom du fichier, sa date et les autres fichiers du dossier."
     )
 
 
-def text_block(path, txt):
+def text_block(path: str, txt: str) -> str:
     if isinstance(txt, Unread):
         return f"### {os.path.basename(path)}\n{txt}"
     return f"### {os.path.basename(path)}\nExtrait du texte :\n{txt}"
 
 
-def prompt(tree, blocks, local=False):
+def prompt(tree: Sequence[str], blocks: Sequence[str], local: bool = False) -> str:
     confidence = (
         '- "confiance" : ta certitude sur la destination et le nom que tu proposes, de 0 (au hasard) à 1 (certain). '
         'Si tu n\'es pas sûr, mets moins de 0.7 : le fichier restera dans "00 À trier".'
@@ -135,7 +144,7 @@ Fichiers à classer :
 """
 
 
-def filing(tree):
+def filing(tree: Sequence[str]) -> Question:
     """Build the inbox filing Question."""
     return Question(
         lambda blocks, local=False: prompt(tree, blocks, local),
@@ -145,7 +154,7 @@ def filing(tree):
     )
 
 
-def claude_error(res):
+def claude_error(res: subprocess.CompletedProcess[str]) -> str:
     """Extract a readable error summary from a failed `claude -p` invocation."""
     try:
         data = json.loads(res.stdout)
@@ -157,7 +166,7 @@ def claude_error(res):
     return (res.stderr[-500:] or res.stdout[-500:]).strip()
 
 
-def usage_limit(text):
+def usage_limit(text: str) -> str | None:
     """Format Claude or Antigravity usage-limit errors into a short French status message."""
     if re.search(r"resource_exhausted|quota exceeded|rate limit", text, re.I) and "antigravity" in text.lower():
         return "limite d'usage d'Antigravity atteinte"
@@ -169,7 +178,7 @@ def usage_limit(text):
     return "limite d'usage de Claude atteinte" + suffix
 
 
-def _build_cloud_blocks(items, question):
+def _build_cloud_blocks(items: Sequence[tuple[str, str | None]], question: Question) -> list[str]:
     """Prepare text/image prompt blocks and readable staging paths for a cloud CLI."""
     blocks = []
     for path, txt in items:
@@ -196,7 +205,7 @@ def _build_cloud_blocks(items, question):
     return blocks
 
 
-def ask_antigravity(items, question):
+def ask_antigravity(items: Sequence[tuple[str, str | None]], question: Question) -> list[dict[str, Any]]:
     """Ask Antigravity CLI (`agy -p`, plan/read-only mode) to classify or review a batch of files."""
     blocks = _build_cloud_blocks(items, question)
     dirs = [arg for d in question.dirs if os.path.isdir(d) for arg in ("--add-dir", d)]
@@ -225,7 +234,10 @@ def ask_antigravity(items, question):
     data = json.loads(res.stdout)
     parsed = data.get("structured_output") or data.get("response") or data.get("result")
     if isinstance(parsed, str):
-        parsed = json.loads(re.search(r"\{.*\}", parsed, re.S).group(0))
+        found = re.search(r"\{.*\}", parsed, re.S)
+        if not found:
+            raise ValueError("no JSON object in antigravity response")
+        parsed = json.loads(found.group(0))
     return [
         {key: value for key, value in item.items() if key != "_fallback_engine"}
         for item in parsed["fichiers"]
@@ -233,7 +245,7 @@ def ask_antigravity(items, question):
     ]
 
 
-def ask_claude(items, question):
+def ask_claude(items: Sequence[tuple[str, str | None]], question: Question) -> list[dict[str, Any]]:
     """Ask Claude CLI (Read tool only) to classify or review a batch of files."""
     blocks = _build_cloud_blocks(items, question)
     dirs = [arg for d in question.dirs if os.path.isdir(d) for arg in ("--add-dir", d)]
@@ -264,7 +276,10 @@ def ask_claude(items, question):
     data = json.loads(res.stdout)
     parsed = data.get("structured_output") or data.get("result")
     if isinstance(parsed, str):
-        parsed = json.loads(re.search(r"\{.*\}", parsed, re.S).group(0))
+        found = re.search(r"\{.*\}", parsed, re.S)
+        if not found:
+            raise ValueError("no JSON object in claude response")
+        parsed = json.loads(found.group(0))
     return [
         {key: value for key, value in item.items() if key != "_fallback_engine"}
         for item in parsed["fichiers"]
@@ -272,7 +287,7 @@ def ask_claude(items, question):
     ]
 
 
-def _strict_schema(schema):
+def _strict_schema(schema: Any) -> Any:
     """Copy a JSON schema and require closed object properties for structured output."""
     if isinstance(schema, list):
         return [_strict_schema(item) for item in schema]
@@ -284,7 +299,7 @@ def _strict_schema(schema):
     return result
 
 
-def ask_codex(items, question):
+def ask_codex(items: Sequence[tuple[str, str | None]], question: Question) -> list[dict[str, Any]]:
     """Classify files with Codex read-only (selected, or standing in for an agent that cannot work)."""
     blocks = _build_cloud_blocks(items, question)
     codex = os.environ.get("FILE_SORTER_CODEX") or os.path.expanduser("~/.local/bin/codex")
@@ -317,7 +332,8 @@ def ask_codex(items, question):
                 raise RuntimeError("codex: usage limit reached")
             raise RuntimeError(f"codex failed ({result.returncode})")
         with open(answer_path, encoding="utf-8") as handle:
-            return json.load(handle)["fichiers"]
+            decisions: list[dict[str, Any]] = json.load(handle)["fichiers"]
+            return decisions
 
 
 CLOUD_AGENTS = ("claude", "antigravity", "codex")
@@ -331,19 +347,19 @@ _AGENT_UNABLE_RE = re.compile(
 STAND_IN_ERRORS = (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError)
 
 
-def agent_unable(error):
+def agent_unable(error: BaseException) -> bool:
     """True when the agent's failure says it cannot work for now: usage limit, signed out, not installed."""
     return isinstance(error, FileNotFoundError) or bool(_AGENT_UNABLE_RE.search(str(error)))
 
 
-def stand_ins(engine):
+def stand_ins(engine: str) -> tuple[str, ...]:
     """The agents that stand in for `engine`, in order: Codex first; for Codex, the routines' agent (AI_PROVIDER)."""
     compatible = "claude" if os.environ.get("AI_PROVIDER") == "claude" else "antigravity"
     first = compatible if engine == "codex" else "codex"
     return (first, *(agent for agent in CLOUD_AGENTS if agent not in (engine, first)))
 
 
-def ask_cloud(items, question):
+def ask_cloud(items: Sequence[tuple[str, str | None]], question: Question) -> list[dict[str, Any]]:
     """Classify with the configured agent; when it cannot work, the stand-ins take the same batch over.
 
     From 02/12/2026 Claude's expired sign-in failed every pass for eleven days while the others were signed in: a
@@ -368,13 +384,13 @@ def ask_cloud(items, question):
     raise primary from last
 
 
-def cloud_attribution(decision):
+def cloud_attribution(decision: dict[str, Any]) -> dict[str, str]:
     """Record the provider that returned this decision."""
     providers = {"antigravity": AGY_AI, "claude": CLAUDE_AI, "codex": CODEX_AI}
-    return providers.get(decision.get("_fallback_engine"), CLOUD_AI)
+    return providers.get(str(decision.get("_fallback_engine") or ""), CLOUD_AI)
 
 
-def local_call(path, body, timeout=LOCAL_TIMEOUT):
+def local_call(path: str, body: dict[str, Any], timeout: float = LOCAL_TIMEOUT) -> Any:
     req = urllib.request.Request(
         LOCAL_URL.rstrip("/") + path,
         json.dumps(body).encode(),
@@ -384,7 +400,7 @@ def local_call(path, body, timeout=LOCAL_TIMEOUT):
         return json.load(resp)
 
 
-def local_schema(names, item=FILING_ITEM):
+def local_schema(names: list[str], item: dict[str, Any] = FILING_ITEM) -> dict[str, Any]:
     """Strict JSON schema for the local model: exact item count and filename enum."""
     item_props = {"fichier": {"type": "string", "enum": names}, **item}
     return {
@@ -405,19 +421,19 @@ def local_schema(names, item=FILING_ITEM):
     }
 
 
-def simple(name):
+def simple(name: Any) -> str:
     """Loose filename normalization for matching model outputs (case, accents, punctuation)."""
     return re.sub(r"[^0-9a-z]", "", unicodedata.normalize("NFKD", str(name)).lower())
 
 
-def named(name, files):
+def named(name: Any, files: Sequence[str]) -> str | None:
     """Resolve a filename returned by a model back to its source path, or None if ambiguous."""
     exact = [p for p in files if nfc(os.path.basename(p)) == nfc(str(name))]
     loose = [p for p in files if simple(os.path.basename(p)) == simple(name)]
     return exact[0] if exact else loose[0] if len(loose) == 1 else None
 
 
-def match(decisions, files):
+def match(decisions: Any, files: Sequence[str]) -> dict[str, dict[str, Any]]:
     """Map model decision dicts to existing source paths."""
     found = {}
     for item in decisions if isinstance(decisions, list) else []:
@@ -473,7 +489,7 @@ def _query_local_batch(
     current: list[str],
     texts: dict[str, str],
     question: Question,
-) -> tuple[dict[str, dict], int | None]:
+) -> tuple[dict[str, dict[str, Any]], int | None]:
     """Send one batch to /v1/chat/completions and parse its structured JSON response."""
     names = [os.path.basename(p) for p in current]
     body = {
@@ -496,7 +512,9 @@ def _query_local_batch(
     return found, prompt_tokens
 
 
-def ask_local(items, question, tag=None):
+def ask_local(
+    items: list[tuple[str, str]], question: Question, tag: str | None = None
+) -> tuple[dict[str, dict[str, Any]], dict[str, str], list[list[str]]]:
     """Query the local LLM in token-budgeted batches, returning (answers, missing, groups)."""
     if LOCAL_URL in ("", "off"):
         return {}, {p: "FILE_SORTER_LOCAL_URL=off" for p, _ in items}, []
@@ -544,12 +562,18 @@ def ask_local(items, question, tag=None):
     return answers, missing, groups
 
 
-def outcome(src, answer, tree):
+def outcome(
+    src: str, answer: dict[str, Any], tree: Sequence[str]
+) -> tuple[str, str | None, str, float, dict[str, Any]]:
     """Validate a model filing answer: (src, dest_or_None, new_name, confidence, answer)."""
     name = os.path.basename(src)
     dest = safe_dest(str(answer.get("destination") or ""), tree)
     raw_conf = answer.get("confiance")
-    conf = float(raw_conf) if type(raw_conf) in (int, float) and 0 <= raw_conf <= 1 else 0.0
+    conf = (
+        float(raw_conf)
+        if isinstance(raw_conf, (int, float)) and not isinstance(raw_conf, bool) and 0 <= raw_conf <= 1
+        else 0.0
+    )
     if not dest or conf < THRESHOLD:
         return src, None, name, conf, answer
     new = name
@@ -561,12 +585,18 @@ def outcome(src, answer, tree):
     return src, dest, new, conf, answer
 
 
-def described(res):
+def described(res: tuple[str, str | None, str, float, dict[str, Any]]) -> str:
     _, dest, new, conf, answer = res
     return f"{dest}/{new} ({conf:.2f})" if dest else f"stays ({conf:.2f}, proposed « {answer.get('destination')} »)"
 
 
-def compare(texts, claude, local, missing, tree):
+def compare(
+    texts: Sequence[tuple[str, str]],
+    claude: dict[str, dict[str, Any]],
+    local: dict[str, dict[str, Any]],
+    missing: dict[str, str],
+    tree: Sequence[str],
+) -> None:
     """Log shadow-mode disagreements between Claude and the local model."""
     same = differ = none = 0
     for path, _ in texts:
@@ -589,12 +619,26 @@ def compare(texts, claude, local, missing, tree):
         )
 
 
-def ask(items, question, shadow, tag=None):
+def ask(
+    items: Sequence[tuple[str, str | None]],
+    question: Question,
+    shadow: bool,
+    tag: str | None = None,
+) -> tuple[
+    list[tuple[str, str]],
+    list[tuple[str, str | None]],
+    dict[str, dict[str, Any]],
+    dict[str, str],
+    dict[str, dict[str, Any]],
+    Exception | None,
+    list[list[str]],
+]:
     """Route text items to the local model and visual items (or all in shadow mode) to the cloud engine."""
     texts = [(p, t) for p, t in items if t]
-    to_claude = items if shadow else [(p, t) for p, t in items if not t]
+    to_claude: list[tuple[str, str | None]] = list(items) if shadow else [(p, t) for p, t in items if not t]
     local, missing, groups = ask_local(texts, question, tag) if texts else ({}, {}, [])
-    claude, failure = {}, None
+    claude: dict[str, dict[str, Any]] = {}
+    failure: Exception | None = None
     if to_claude:
         try:
             claude = match(ask_cloud(to_claude, question), [p for p, _ in to_claude])
@@ -612,14 +656,15 @@ def ask(items, question, shadow, tag=None):
     return texts, to_claude, local, missing, claude, failure, groups
 
 
-def choose(files):
+def choose(files: Sequence[str]) -> tuple[list[tuple[Any, ...]], Exception | None, int]:
     """Classify inbox files and validate decisions, logging any unanswered files."""
     tree = folders()
     texts, to_claude, local, missing, claude, failure, _ = ask([(p, extract(p)) for p in files], filing(tree), SHADOW)
+    unanswered: dict[str, tuple[dict[str, str], str | None]] = {}
     if SHADOW:
         if not failure:
             compare(texts, claude, local, missing, tree)
-        decided, unanswered = {p: (d, cloud_attribution(d)) for p, d in claude.items()}, {}
+        decided = {p: (d, cloud_attribution(d)) for p, d in claude.items()}
     else:
         decided = {
             **{p: (d, LOCAL_AI) for p, d in local.items()},

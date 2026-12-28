@@ -9,8 +9,11 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from types import FrameType
+from typing import Any
 
 from sorter import activity
 from sorter.config import (
@@ -94,9 +97,9 @@ _RUNTIME_ERRORS = (
 class _DecideContext:
     """Mutable state shared across phases of a server `--decide` pass."""
 
-    actions: list[dict] = field(default_factory=list)
-    done: dict[str, list] = field(default_factory=dict)
-    later: list[tuple] = field(default_factory=list)
+    actions: list[dict[str, Any]] = field(default_factory=list)
+    done: dict[str, list[Any]] = field(default_factory=dict)
+    later: list[tuple[Any, ...]] = field(default_factory=list)
     in_drive: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
 
@@ -104,7 +107,7 @@ class _DecideContext:
         """Return True if the server can act directly on `path` inside Google Drive."""
         return bool(DRIVE_RCLONE) and os.path.dirname(path) in DRIVE_INBOXES
 
-    def by_server(self, path: str, what: str, act):
+    def by_server(self, path: str, what: str, act: Callable[[], str]) -> str | None:
         """Execute a server-side Drive operation via rclone, logging failures without raising."""
         REPORT.running("drive")
         try:
@@ -124,12 +127,12 @@ class _DecideContext:
             return None
 
 
-def audit():
+def audit() -> None:
     """Run tidiness audit for the Dashboard (no AI, names and dates only)."""
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "sorter", "audit.py")], capture_output=True, timeout=300)
 
 
-def batch(files, moved, kept):
+def batch(files: list[str], moved: list[str], kept: list[str]) -> None:
     choices, failure, _ = choose(files)
     for src, dest, new, conf, answer, _ai in choices:
         name = os.path.basename(src)
@@ -161,15 +164,16 @@ def batch(files, moved, kept):
         raise failure
 
 
-def main():
+def main() -> None:
     lock = open(LOCK, "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return
     try:
-        moved, kept = [], []
-        done = set()
+        moved: list[str] = []
+        kept: list[str] = []
+        done: set[str] = set()
         while True:
             files = pending(
                 (DOWNLOADS, GMAIL_INBOX, DRIVE_INBOX) + CHROME_INBOXES + (DRIVE, INBOX, ATTACH_INBOX),
@@ -200,18 +204,20 @@ def main():
     audit()
 
 
-def stopped(signum, _frame):
+def stopped(signum: int, _frame: FrameType | None) -> None:
     REPORT.fail("arrêté avant la fin : délai dépassé ou arrêt du serveur")
     activity.failed("passage du tri", "passage arrêté avant la fin : délai dépassé ou arrêt du serveur")
     sys.exit(128 + signum)
 
 
-def _reconcile_plan(plan: dict, returned: dict, withdrawn: dict, ctx: _DecideContext) -> list[tuple[dict, str]]:
+def _reconcile_plan(
+    plan: dict[str, Any], returned: dict[str, Any], withdrawn: dict[str, Any], ctx: _DecideContext
+) -> list[tuple[dict[str, Any], str]]:
     """Reconcile Mac results and withdrawn review actions, updating the icloud step report."""
     came_back: list[str] = []
     reviewed: list[tuple[dict, str]] = []
 
-    def record_returned(action: dict) -> None:
+    def record_returned(action: dict[str, Any]) -> None:
         status = returned[action["id"]]
         ctx.done[f"{action['source']['racine']}|{action['source']['chemin']}"] = [status, time.time()]
         log(f"MAC     {action['type']} {action['source']['chemin']} : {status}")
@@ -266,14 +272,13 @@ def _handle_duplicates(duplicates: list[tuple[str, str]], ctx: _DecideContext) -
     for path, orig in duplicates:
         name = os.path.basename(path)
         if ctx.server_side(path):
-            trashed = ctx.by_server(
-                path,
-                "doublon",
-                lambda p=path: (
-                    rclone("deletefile", "--drive-use-trash", DRIVE_RCLONE + os.path.relpath(p, DRIVE))
-                    or "corbeille du Drive"
-                ),
-            )
+            assert DRIVE_RCLONE is not None
+            remote = DRIVE_RCLONE + os.path.relpath(path, DRIVE)
+
+            def _trash_dup(r: str = remote) -> str:
+                return rclone("deletefile", "--drive-use-trash", r) or "corbeille du Drive"
+
+            trashed = ctx.by_server(path, "doublon", _trash_dup)
             if trashed:
                 log(f"DOUBLON {name}  (identical to {orig}) -> the Drive's trash, by the server")
                 activity.log(
@@ -299,18 +304,19 @@ def _handle_duplicates(duplicates: list[tuple[str, str]], ctx: _DecideContext) -
         )
 
 
-def _handle_kept_choice(src: str, conf: float, answer: dict, ai: dict, ctx: _DecideContext) -> None:
+def _handle_kept_choice(src: str, conf: float, answer: dict[str, Any], ai: dict[str, Any], ctx: _DecideContext) -> None:
     """Leave a doubtful file in place or relocate it into Drive 00 À trier."""
     name, origin = os.path.basename(src), where(os.path.dirname(src))
     signature = sig(src)
     why = kept_why(conf, answer)
     if os.path.dirname(src) in (GMAIL_INBOX,) + CHROME_INBOXES + (DRIVE,):
         if ctx.server_side(src):
-            moved = ctx.by_server(
-                src,
-                "vers 00 À trier",
-                lambda s=src, n=name: drive_move(s, os.path.relpath(DRIVE_INBOX, DRIVE), n),
-            )
+            inbox_rel = os.path.relpath(DRIVE_INBOX, DRIVE)
+
+            def _move_to_inbox(s: str = src, n: str = name) -> str:
+                return drive_move(s, inbox_rel, n)
+
+            moved = ctx.by_server(src, "vers 00 À trier", _move_to_inbox)
             if not moved:
                 return
             activity.log(
@@ -341,7 +347,7 @@ def _handle_kept_choice(src: str, conf: float, answer: dict, ai: dict, ctx: _Dec
     log(f"GARDÉ   {name}  (confidence {conf:.2f}, proposed: {answer.get('destination')}) — {answer.get('raison')}")
 
 
-def _handle_filing_choices(choices: list[tuple], ctx: _DecideContext) -> None:
+def _handle_filing_choices(choices: list[tuple[Any, ...]], ctx: _DecideContext) -> None:
     """Apply or enqueue filing decisions produced by `choose()`."""
     for src, dest, new, conf, answer, model in choices:
         name, origin = os.path.basename(src), where(os.path.dirname(src))
@@ -351,7 +357,11 @@ def _handle_filing_choices(choices: list[tuple], ctx: _DecideContext) -> None:
             continue
         base = "drive" if name.lower().endswith(OFFICE) else "icloud"
         if base == "drive" and ctx.server_side(src):
-            target = ctx.by_server(src, "rangement", lambda s=src, d=dest, n=new: drive_move(s, d, n))
+
+            def _file_in_drive(s: str = src, d: str = dest, n: str = new) -> str:
+                return drive_move(s, d, n)
+
+            target = ctx.by_server(src, "rangement", _file_in_drive)
             if target:
                 log(f"RANGÉ   {name}  ->  Drive/{target}  ({conf:.2f}) — {answer.get('raison')} (by the server)")
                 for act_name, obj, fields in filed(
@@ -381,7 +391,7 @@ def _handle_filing_choices(choices: list[tuple], ctx: _DecideContext) -> None:
 
 
 def _run_review_pass(
-    review: Review, reviewed: list[tuple[dict, str]], has_inbox_files: bool, ctx: _DecideContext
+    review: Review, reviewed: list[tuple[dict[str, Any], str]], has_inbox_files: bool, ctx: _DecideContext
 ) -> None:
     """Run pending review actions, folder walk (when inboxes are idle), and bilan logging."""
     try:
@@ -406,7 +416,7 @@ def _run_review_pass(
         activity.log("échec", "relecture des dossiers", detail=f"en pause une heure : {type(exc).__name__} : {exc}")
 
 
-def _persist_decide_outputs(ctx: _DecideContext, review: Review | None, results: dict) -> None:
+def _persist_decide_outputs(ctx: _DecideContext, review: Review | None, results: dict[str, Any]) -> None:
     """Update Drive/plan step reports, persist plan.json and review.json, and flush activity logs."""
     REPORT.set(
         "drive",
@@ -439,7 +449,8 @@ def _collect_inbox_files(ctx: _DecideContext) -> list[str]:
         (GMAIL_INBOX, DRIVE_INBOX) + CHROME_INBOXES + (DRIVE, INBOX, ATTACH_INBOX),
         skip=lambda p: "|".join(relative(p)) in planned,
     )
-    found, duplicates = bool(files), []
+    found = bool(files)
+    duplicates: list[tuple[str, str]] = []
     if files:
         files, duplicates = dedupe(files)
     REPORT.set(
@@ -478,7 +489,7 @@ def _classify_inbox_files(files: list[str], ctx: _DecideContext) -> Exception | 
     return failure
 
 
-def decide():
+def decide() -> None:
     """Server mode: decide inbox filing, execute Drive moves via rclone, run folder review, write plan.json."""
     lock = open(LOCK, "w")
     try:
@@ -524,7 +535,7 @@ def decide():
         sys.exit(1)
 
 
-def prune(folder, base):
+def prune(folder: str, base: str) -> None:
     """Remove folders emptied by archiving or deletion (never top-level or level-2 theme folders)."""
     while len(nfc(os.path.relpath(folder, base)).split(os.sep)) > 2 and not os.path.relpath(folder, base).startswith(
         ".."
@@ -542,7 +553,7 @@ def prune(folder, base):
         folder = os.path.dirname(folder)
 
 
-def _resolve_action_path(spec: dict, roots: dict[str, str]) -> str:
+def _resolve_action_path(spec: dict[str, Any], roots: dict[str, str]) -> str:
     """Resolve and confine a plan action path specification inside iCloud or Google Drive."""
     base = roots[spec["racine"]]
     resolved = os.path.normpath(os.path.join(base, nfc(spec["chemin"])))
@@ -551,7 +562,7 @@ def _resolve_action_path(spec: dict, roots: dict[str, str]) -> str:
     return resolved
 
 
-def _validate_action_source(action: dict, src: str) -> None:
+def _validate_action_source(action: dict[str, Any], src: str) -> None:
     """Verify that an action's source path belongs to an allowed theme folder or inbox."""
     if action["type"] in REVIEW_KINDS:
         top = nfc(action["source"]["chemin"]).split("/")
@@ -565,7 +576,7 @@ def _validate_action_source(action: dict, src: str) -> None:
         raise ValueError("source hors des boîtes d'arrivée")
 
 
-def _apply_deposit(action: dict, roots: dict[str, str], moved: list[str]) -> str:
+def _apply_deposit(action: dict[str, Any], roots: dict[str, str], moved: list[str]) -> str:
     """Write a server-provided text file into iCloud or Google Drive."""
     if action["cible"]["chemin"].startswith("00 "):
         raise ValueError("destination dans une boîte d'arrivée")
@@ -578,7 +589,7 @@ def _apply_deposit(action: dict, roots: dict[str, str], moved: list[str]) -> str
     return "ok"
 
 
-def _apply_ranger(action: dict, src: str, roots: dict[str, str], moved: list[str]) -> None:
+def _apply_ranger(action: dict[str, Any], src: str, roots: dict[str, str], moved: list[str]) -> None:
     """Move a validated inbox file into its chosen destination folder."""
     if action["cible"]["chemin"].startswith("00 "):
         raise ValueError("destination dans une boîte d'arrivée")
@@ -593,7 +604,7 @@ def _apply_ranger(action: dict, src: str, roots: dict[str, str], moved: list[str
     )
 
 
-def _apply_archiver(action: dict, src: str, roots: dict[str, str]) -> None:
+def _apply_archiver(action: dict[str, Any], src: str, roots: dict[str, str]) -> None:
     """Move a reviewed theme-folder document into its root's archive and prune empty parents."""
     if action["cible"]["racine"] != action["source"]["racine"] or not is_archive(
         nfc(action["cible"]["chemin"]).split("/")[0]
@@ -609,7 +620,7 @@ def _apply_archiver(action: dict, src: str, roots: dict[str, str]) -> None:
     )
 
 
-def _apply_supprimer(action: dict, src: str, roots: dict[str, str]) -> None:
+def _apply_supprimer(action: dict[str, Any], src: str, roots: dict[str, str]) -> None:
     """Send a reviewed document to the Mac's Trash after verifying no-trash and kept-copy guards."""
     if action["source"]["racine"] in REVIEW_NO_TRASH:
         msg = (
@@ -629,7 +640,7 @@ def _apply_supprimer(action: dict, src: str, roots: dict[str, str]) -> None:
     log(f"SUPPRIMÉ {os.path.basename(src)}  -> Trash — {action.get('raison', '')}")
 
 
-def apply_action(action, moved, kept):
+def apply_action(action: dict[str, Any], moved: list[str], kept: list[str]) -> str | None:
     """Execute one validated action from plan.json on the Mac."""
     roots = {"icloud": ICLOUD, "drive": DRIVE}
     if action["type"] == "deposer":
@@ -663,7 +674,7 @@ def apply_action(action, moved, kept):
     return "ok"
 
 
-def note_download(action, name, size, dest, detail=""):
+def note_download(action: str, name: str, size: int, dest: str, detail: str = "") -> None:
     seen = [x for x in read_json(DOWNLOADS_SEEN, []) if time.time() - x.get("t", 0) < 7 * 86400]
     when = datetime.now().isoformat(timespec="seconds")
     seen.append(
@@ -681,7 +692,7 @@ def note_download(action, name, size, dest, detail=""):
     write_json(DOWNLOADS_SEEN, seen[-300:])
 
 
-def move_downloads():
+def move_downloads() -> None:
     if not os.path.isdir(DOWNLOADS) or not os.path.isdir(DRIVE):
         return
     kept = load_kept()
@@ -728,7 +739,7 @@ def move_downloads():
         )
 
 
-def apply_plan():
+def apply_plan() -> None:
     """Mac mode: apply plan.json, pour ~/Downloads into Drive 00 À trier, write results.json."""
     lock = open(LOCK, "w")
     try:
@@ -738,7 +749,8 @@ def apply_plan():
     try:
         plan = read_json(PLAN, {"actions": []})
         applied = {k: v for k, v in read_json(APPLIED, {}).items() if time.time() - v[1] < 7 * 86400}
-        moved, kept = [], []
+        moved: list[str] = []
+        kept: list[str] = []
         for action in plan.get("actions", []):
             if action["id"] in applied:
                 continue
@@ -770,7 +782,7 @@ def apply_plan():
     audit()
 
 
-def deposit():
+def deposit() -> None:
     """Server mode: add a 'deposer' action to plan.json for the Mac to write."""
     idx = sys.argv.index("--deposit")
     root, rel, source_file = sys.argv[idx + 1 : idx + 4]
@@ -798,7 +810,7 @@ def deposit():
     log(f"À DÉPOSER {rel} ({len(content)} characters): the Mac will write it on its next pass")
 
 
-def run_cli():
+def run_cli() -> None:
     args = sys.argv[1:]
     if "--deposit" in args:
         args = args[: args.index("--deposit") + 1] + args[args.index("--deposit") + 4 :]

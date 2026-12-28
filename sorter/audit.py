@@ -16,6 +16,7 @@ import os
 import re
 import unicodedata
 from datetime import datetime
+from typing import Any
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -50,7 +51,7 @@ CODE_MARKERS = {
 }
 
 
-def audit():
+def audit() -> dict[str, Any]:
     loose, names = [], []
     for label, root in ROOTS.items():
         if not os.path.isdir(root):
