@@ -33,11 +33,12 @@ jobs:
         with:
           python-version: '3.14' # as on the Mac (Homebrew) and the server (Ubuntu 26.04)
 
-      - name: Ruff (lint & format)
+      - name: Ruff & mypy (lint, format, types)
         run: |
-          pip install --quiet ruff
+          pip install --quiet ruff mypy
           ruff check .
           ruff format --check .
+          mypy .
 
       - name: Python (py_compile)
         run: |

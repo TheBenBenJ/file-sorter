@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unicodedata
 from datetime import datetime
+from typing import Any
 
 from sorter import activity
 
@@ -51,7 +52,7 @@ ATTACH_INBOX = os.environ.get("FILE_SORTER_ATTACHMENTS_INBOX") or os.path.join(D
 CHROME_NAMES = ("Enregistré depuis Chrome", "Saved from Chrome")
 
 
-def chrome_inboxes():
+def chrome_inboxes() -> tuple[str, ...]:
     """Chrome's folders as the Drive shows them (NFC-matched), else the default names."""
     try:
         found = [
@@ -116,7 +117,7 @@ RESULTS = os.path.join(DATA, "results.json")
 APPLIED = os.path.join(DATA, "applied.json")
 
 
-def _default_agy():
+def _default_agy() -> str:
     for candidate in ("/usr/local/bin/agy", os.path.join(HOME, ".local/bin/agy")):
         if os.path.isfile(candidate):
             return candidate
@@ -156,7 +157,7 @@ REVIEW_LEAVE, REVIEW_TRASH = 0.7, 0.9
 REVIEW_NO_TRASH = ("icloud", "drive") if os.environ.get("FILE_SORTER_NO_TRASH") == "1" else ("drive",)
 
 
-def kept_from_trash(root):
+def kept_from_trash(root: str | None) -> str:
     if root == "drive":
         return "rien n'est supprimé dans le Drive"
     return "rien n'est supprimé, par précaution"
@@ -200,7 +201,7 @@ STEPS = ("inboxes", "decide", "drive", "plan", "icloud")
 if ROLE == "decide":
     activity.PATH = os.path.join(DATA, "activity.jsonl")
 REPORT = activity.Report(os.path.join(DATA, "run-status.json") if ROLE == "decide" else None, STEPS)
-UNREADABLE = []
+UNREADABLE: list[str] = []
 
 TEXT_EXT = {".txt", ".csv", ".ics", ".md", ".json", ".html", ".htm", ".xml"}
 ZIP_OFFICE_EXT = {".docx", ".pptx", ".xlsx", ".docm", ".xlsm", ".odt", ".ods", ".odp"}
@@ -219,11 +220,11 @@ else:
     REVIEW_OWNER = ""
 
 
-def nfc(text):
+def nfc(text: str) -> str:
     return unicodedata.normalize("NFC", text)
 
 
-def log(msg):
+def log(msg: str) -> None:
     line = f"{datetime.now():%Y-%m-%d %H:%M:%S}  {msg}"
     if LOG:
         with open(LOG, "a", encoding="utf-8") as handle:
@@ -231,7 +232,7 @@ def log(msg):
     print(line, flush=True)
 
 
-def notify(msg):
+def notify(msg: str) -> None:
     if not MAC:
         subprocess.run(["notifier", "Tri des fichiers", msg], check=False, capture_output=True)
         return
@@ -250,7 +251,7 @@ def notify(msg):
     )
 
 
-def read_json(path, default):
+def read_json(path: str, default: Any) -> Any:
     try:
         with open(path, encoding="utf-8") as handle:
             return json.load(handle)
@@ -258,19 +259,19 @@ def read_json(path, default):
         return default
 
 
-def write_json(path, value):
+def write_json(path: str, value: Any) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as handle:
         json.dump(value, handle, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
 
 
-def is_archive(top):
+def is_archive(top: str) -> bool:
     """Return True if a top-level folder is the archive folder (e.g. '90 Archives')."""
     return bool(ARCHIVE_NAME.fullmatch(nfc(top))) or nfc(top) == nfc(ARCHIVES)
 
 
-def archive_of(base):
+def archive_of(base: str) -> str:
     """Return the existing top-level 'NN Archives' folder name under base, or ARCHIVES."""
     try:
         found = sorted(
@@ -281,7 +282,7 @@ def archive_of(base):
     return found[0] if found else ARCHIVES
 
 
-def folders():
+def folders() -> list[str]:
     """Return destination folders in iCloud (up to 4 levels deep, excluding 00 inboxes and archives)."""
     out = []
     for root, dirs, _ in os.walk(ICLOUD):

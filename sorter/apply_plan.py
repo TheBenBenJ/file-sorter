@@ -14,6 +14,7 @@ import subprocess
 import sys
 import unicodedata
 from datetime import datetime
+from typing import Any
 
 ROOT = os.path.expanduser(
     os.environ.get("ROOT", "~/Library/Mobile Documents/com~apple~CloudDocs")
@@ -21,18 +22,18 @@ ROOT = os.path.expanduser(
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def nfc(text):
+def nfc(text: str) -> str:
     return unicodedata.normalize("NFC", text)
 
 
-def resolve(rel):
+def resolve(rel: str) -> str:
     p = os.path.normpath(os.path.join(ROOT, rel))
     if not p.startswith(ROOT + os.sep):
         raise ValueError(f"outside iCloud: {rel}")
     return p
 
 
-def find(rel):
+def find(rel: str) -> str | None:
     """The Mac stores decomposed names: compare in NFC."""
     p = resolve(rel)
     if os.path.exists(p):
@@ -45,7 +46,7 @@ def find(rel):
     return None
 
 
-def load(files):
+def load(files: list[str]) -> list[dict[str, Any]]:
     ops = []
     for f in files:
         with open(f, encoding="utf-8") as handle:
@@ -53,7 +54,7 @@ def load(files):
     return ops
 
 
-def check(ops):
+def check(ops: list[dict[str, Any]]) -> list[str]:
     errors, dsts, srcs = [], set(), set()
     for o in ops:
         s = nfc(o["src"])
@@ -76,7 +77,7 @@ def check(ops):
     return errors
 
 
-def to_trash(p):
+def to_trash(p: str) -> None:
     subprocess.run(["trash", p], capture_output=True)
     if os.path.exists(p):
         target = os.path.join(os.path.expanduser("~/.Trash"), os.path.basename(p))
@@ -85,7 +86,7 @@ def to_trash(p):
         shutil.move(p, target)
 
 
-def apply_ops(ops):
+def apply_ops(ops: list[dict[str, Any]]) -> None:
     journal = []  # undo journal; its French keys (corbeille, de, vers) are read back by `undo`
     # 1. Trash, 2. moves through a temporary name (avoids conflicts when two names are swapped)
     for o in ops:
@@ -125,14 +126,15 @@ def apply_ops(ops):
     )
 
 
-def undo(journal):
+def undo(journal: str) -> None:
     with open(journal, encoding="utf-8") as handle:
         entries = json.load(handle)
     for j in reversed(entries):
-        if "vers" in j and find(j["vers"]):
+        src = find(j["vers"]) if "vers" in j else None
+        if src:
             d = resolve(j["de"])
             os.makedirs(os.path.dirname(d), exist_ok=True)
-            os.rename(find(j["vers"]), d)
+            os.rename(src, d)
     print("undone (the Trash is not restored automatically)")
 
 

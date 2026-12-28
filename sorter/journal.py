@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import time
+from typing import Any
 
 from sorter.config import DATA, DRIVE_INBOX, REVIEW_KINDS, THRESHOLD, nfc, read_json, write_json
 from sorter.files import place, twin, where
@@ -36,7 +37,7 @@ DRIVE_WHAT = {
 DOWNLOADS_LOGGED = os.path.join(DATA, "downloads-logged.json")
 
 
-def kept_why(conf, answer):
+def kept_why(conf: float, answer: dict[str, Any]) -> str:
     """Format the reason a file stays where it is for activity.jsonl."""
     if answer.get("_copy"):
         why = "pièce jointe sans nouveau nom proposé : sans doute la copie d'un autre document"
@@ -49,7 +50,9 @@ def kept_why(conf, answer):
     return f"{why} ; proposait « {proposed} »" + (f" : {reason}" if reason else "") if proposed else why
 
 
-def filed(name, origin, target, answer, ai, how):
+def filed(
+    name: str, origin: str, target: str, answer: dict[str, Any], ai: dict[str, Any], how: str
+) -> list[tuple[str, str, dict[str, Any]]]:
     """Build 'rangé' (and optional 'renommé') activity events for a filed document."""
     reason = str(answer.get("raison") or "").strip().rstrip(".")
     events = [
@@ -63,7 +66,7 @@ def filed(name, origin, target, answer, ai, how):
     return events
 
 
-def downloads_events(entries):
+def downloads_events(entries: list[dict[str, Any]]) -> list[tuple[str, str, dict[str, Any]]]:
     """Convert Mac Downloads entries from results.json into one-time activity events."""
     logged = {k: v for k, v in read_json(DOWNLOADS_LOGGED, {}).items() if time.time() - v < 8 * 86400}
     events = []
@@ -90,7 +93,7 @@ def downloads_events(entries):
     return events
 
 
-def mac_event(action, status):
+def mac_event(action: dict[str, Any], status: str) -> tuple[str, str, dict[str, Any]]:
     """Convert a plan action result returned by the Mac into an activity event tuple."""
     try:
         return _mac_event(action, str(status))
@@ -98,11 +101,12 @@ def mac_event(action, status):
         return "fait par le Mac", str(action.get("id", "?")), {"detail": str(status)}
 
 
-def _mac_event(action, status):
+def _mac_event(action: dict[str, Any], status: str) -> tuple[str, str, dict[str, Any]]:
     kind = action.get("type")
     src = action.get("source") or {}
     target = action.get("cible")
     if kind == "deposer":
+        assert isinstance(target, dict)
         obj = os.path.basename(target["chemin"])
         fields = {"src": "serveur", "dst": place(target["racine"], target["chemin"])}
     else:
@@ -114,7 +118,7 @@ def _mac_event(action, status):
             if kind in ("doublon", "supprimer")
             else where(DRIVE_INBOX)
         )
-        fields = {"src": place(src.get("racine"), os.path.dirname(src.get("chemin", ""))), "dst": dst}
+        fields = {"src": place(src.get("racine") or "", os.path.dirname(src.get("chemin", ""))), "dst": dst}
     if status == "ok":
         detail = (
             f"identique à {twin(action['original'])}"
@@ -123,7 +127,11 @@ def _mac_event(action, status):
             if kind in REVIEW_KINDS
             else None
         )
-        return MAC_DONE.get(kind, "fait par le Mac"), obj, {**fields, "detail": detail}
+        return (
+            MAC_DONE.get(kind, "fait par le Mac") if isinstance(kind, str) else "fait par le Mac",
+            obj,
+            {**fields, "detail": detail},
+        )
     if status in MAC_FINE:
         detail = (
             "le Mac ne l'a plus trouvé : déplacé ou supprimé entre-temps"
@@ -132,14 +140,15 @@ def _mac_event(action, status):
         )
         return "annulé", obj, {**fields, "detail": detail}
     error = status.removeprefix("erreur : ")
+    verb = MAC_VERB.get(kind, "appliquer la décision") if isinstance(kind, str) else "appliquer la décision"
     return (
         "échec",
         obj,
-        {**fields, "detail": f"le Mac n'a pas pu {MAC_VERB.get(kind, 'appliquer la décision')} : {error}"},
+        {**fields, "detail": f"le Mac n'a pas pu {verb} : {error}"},
     )
 
 
-def public_reason(exc, step):
+def public_reason(exc: BaseException, step: str | None) -> str:
     """Format a failure for run-status.json (French, no private filenames)."""
     try:
         return _public_reason(exc, step)
@@ -147,7 +156,7 @@ def public_reason(exc, step):
         return f"erreur {type(exc).__name__}"
 
 
-def _public_reason(exc, step):
+def _public_reason(exc: BaseException, step: str | None) -> str:
     if isinstance(exc, subprocess.TimeoutExpired):
         program = os.path.basename(str(exc.cmd[0] if isinstance(exc.cmd, (list, tuple)) else exc.cmd))
         if exc.timeout >= 120:

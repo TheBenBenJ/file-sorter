@@ -6,8 +6,10 @@ import os
 import re
 import stat
 import time
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from sorter import activity
 from sorter.config import (
@@ -109,7 +111,7 @@ COPY_WORDS = re.compile(
 PHOTOS = "80 Images"
 
 
-def review_prompt(root, folder, files, archive, blocks, local=False):
+def review_prompt(root: str, folder: str, files: str, archive: str, blocks: Sequence[str], local: bool = False) -> str:
     confidence = (
         '- "confiance" : ta certitude sur cette décision, de 0 (au hasard) à 1 (certain). Si tu n\'es pas sûr, mets moins de 0.8.'
         if local
@@ -146,7 +148,9 @@ Fichiers à examiner :
 """
 
 
-def theme_walk(cursor):
+def theme_walk(
+    cursor: tuple[Any, ...] | None,
+) -> Iterator[tuple[tuple[Any, ...], str, str, str, str, list[str]]]:
     """Yield theme folders of iCloud then Drive strictly after cursor, skipping code/bundles/archives."""
     bundles = tuple(SETTINGS.get("paquets") or ()) + (PHOTOS,)
     for idx, (root, base) in enumerate((("icloud", ICLOUD), ("drive", DRIVE))):
@@ -175,9 +179,9 @@ def theme_walk(cursor):
                 yield here, root, base, cur, rel, files
 
 
-def exact_copies(docs):
+def exact_copies(docs: Sequence[str]) -> dict[str, str]:
     """Return {copy_path: kept_path} for byte-identical documents in the same folder."""
-    by_size = {}
+    by_size: dict[int, list[str]] = {}
     for path in docs:
         try:
             size = os.path.getsize(path)
@@ -186,7 +190,7 @@ def exact_copies(docs):
         if size:
             by_size.setdefault(size, []).append(path)
 
-    def rank(p):
+    def rank(p: str) -> tuple[bool, bool, int, str]:
         base = os.path.basename(p)
         return (
             bool(re.search(r"\(\d+\)", base)),
@@ -197,7 +201,7 @@ def exact_copies(docs):
 
     out = {}
     for same_size in (group for group in by_size.values() if len(group) > 1):
-        by_hash = {}
+        by_hash: dict[str, list[str]] = {}
         for path in same_size:
             try:
                 by_hash.setdefault(sha(path), []).append(path)
@@ -209,13 +213,13 @@ def exact_copies(docs):
     return out
 
 
-def listing(docs, chunk):
+def listing(docs: Sequence[str], chunk: Sequence[str]) -> str:
     """Format up to REVIEW_LISTING folder filenames and sizes around the active chunk."""
-    shown = docs
+    shown: list[str] = list(docs)
     if len(docs) > REVIEW_LISTING:
         first = min(docs.index(p) for p in chunk)
         start = max(0, min(first - REVIEW_LISTING // 4, len(docs) - REVIEW_LISTING))
-        shown = docs[start : start + REVIEW_LISTING]
+        shown = list(docs[start : start + REVIEW_LISTING])
         shown += [p for p in chunk if p not in shown]
     lines = [f"- {os.path.basename(p)} ({max(1, round(os.path.getsize(p) / 1024))} Ko)" for p in shown]
     if len(shown) < len(docs):
@@ -227,7 +231,7 @@ def listing(docs, chunk):
 class FolderBatch:
     """One theme folder slice selected for review."""
 
-    here: tuple
+    here: tuple[Any, ...]
     root: str
     base: str
     cur: str
@@ -248,18 +252,22 @@ class _Move:
     archive: str
     origin: str
     why: str
-    ai: dict
+    ai: dict[str, Any]
 
     @property
     def name(self) -> str:
         return os.path.basename(self.path)
 
 
-def _judge_single(ans: dict, ai: dict | None, others: list[str]) -> list:
+def _judge_single(ans: dict[str, Any], ai: dict[str, Any] | None, others: list[str]) -> list[Any]:
     """Evaluate a single model decision against confidence and copy-naming rules."""
     decision = wanted = ans.get("decision") if ans.get("decision") in DECISIONS else "garder"
     raw_conf = ans.get("confiance")
-    conf = float(raw_conf) if type(raw_conf) in (int, float) and 0 <= raw_conf <= 1 else 0.0
+    conf = (
+        float(raw_conf)
+        if isinstance(raw_conf, (int, float)) and not isinstance(raw_conf, bool) and 0 <= raw_conf <= 1
+        else 0.0
+    )
     reason = str(ans.get("raison") or "").strip().rstrip(".")
     kept, proposed = None, None
     if decision != "garder" and conf < REVIEW_LEAVE:
@@ -285,7 +293,11 @@ def _judge_single(ans: dict, ai: dict | None, others: list[str]) -> list:
     return [decision, conf, kept, reason, ai, proposed, wanted, cited]
 
 
-def judge(decided, groups, copies):
+def judge(
+    decided: dict[str, tuple[dict[str, Any], dict[str, Any] | None]],
+    groups: Sequence[Sequence[str]],
+    copies: dict[str, str],
+) -> dict[str, tuple[Any, ...]]:
     """Validate review decisions with confidence thresholds and copy safeguards."""
     together = {p: grp for grp in groups for p in grp}
     order = sorted(decided, key=lambda p: nfc(os.path.basename(p)).lower())
@@ -310,12 +322,12 @@ def judge(decided, groups, copies):
     return {p: tuple(v[:7]) for p, v in out.items()}
 
 
-def _entry_loc(key: str, entry: dict) -> tuple[str, str]:
+def _entry_loc(key: str, entry: dict[str, Any]) -> tuple[str, str]:
     """Return (root, nfc_dir) for a review.json entry."""
     return (key.split("|", 1)[0], nfc(os.path.dirname(entry["path"])))
 
 
-def _load_review_state() -> tuple[dict, bool]:
+def _load_review_state() -> tuple[dict[str, Any], bool]:
     """Read and sanitize review.json, returning (state, was_broken)."""
     state, broken = read_json(REVIEW, {}), False
     if not isinstance(state, dict) or not isinstance(state.get("files", {}), dict):
@@ -340,7 +352,7 @@ def _load_review_state() -> tuple[dict, bool]:
     return state, broken
 
 
-def _due_for_rule_migration(files: dict[str, dict], before: int) -> set[str]:
+def _due_for_rule_migration(files: dict[str, dict[str, Any]], before: int) -> set[str]:
     """Collect review.json keys that must be re-read when upgrading from rule version `before`."""
     again = set()
     if before < 2:
@@ -386,7 +398,7 @@ def _due_for_rule_migration(files: dict[str, dict], before: int) -> set[str]:
     return due
 
 
-def _reset_due_entries(state: dict, due: set[str], reason_prefix: str) -> None:
+def _reset_due_entries(state: dict[str, Any], due: set[str], reason_prefix: str) -> None:
     """Reset timestamps of `due` entries and restart the walk from the beginning."""
     for key in due:
         state["files"][key]["time"] = 0
@@ -398,7 +410,7 @@ def _reset_due_entries(state: dict, due: set[str], reason_prefix: str) -> None:
         log(f"review: {reason_prefix}, {folder_count} folder(s) read again ({len(due)} document(s))")
 
 
-def _migrate_review_rules(state: dict) -> bool:
+def _migrate_review_rules(state: dict[str, Any]) -> bool:
     """Upgrade persisted review state to REVIEW_RULES if needed, returning True if migrated."""
     before = state.get("rules", 1)
     if before >= REVIEW_RULES:
@@ -409,7 +421,7 @@ def _migrate_review_rules(state: dict) -> bool:
     return True
 
 
-def _sync_owner_rules(state: dict) -> bool:
+def _sync_owner_rules(state: dict[str, Any]) -> bool:
     """Re-schedule AI-decided entries whenever rules.md or review-rules.md changes."""
     owner_hash = hashlib.sha1((RULES + "\n" + REVIEW_OWNER).encode("utf-8")).hexdigest()[:12]
     if state.get("owner") == owner_hash:
@@ -421,7 +433,7 @@ def _sync_owner_rules(state: dict) -> bool:
     return True
 
 
-def _spare_no_trash_pending(state: dict, later: list) -> bool:
+def _spare_no_trash_pending(state: dict[str, Any], later: list[Any]) -> bool:
     """Convert pending trash decisions under REVIEW_NO_TRASH roots into archive decisions."""
     spared = [
         (k.split("|", 1)[0], e)
@@ -452,20 +464,20 @@ class _BilanLines:
     """The bilan cut into journal lines of REVIEW_BILAN_LINE characters of JSON at most: a big folder goes on in the next line."""
 
     def __init__(self) -> None:
-        self.done: list[list[dict]] = []
-        self.line: list[dict] = []
+        self.done: list[list[dict[str, Any]]] = []
+        self.line: list[dict[str, Any]] = []
         self.used = 0
-        self.piece: dict | None = None
+        self.piece: dict[str, Any] | None = None
 
     def folder(self) -> None:
         """A new folder: its first document opens a new piece."""
         self.piece = None
 
-    def add(self, root: str, rel: str, row: list) -> None:
+    def add(self, root: str, rel: str, row: list[Any]) -> None:
         """Put a document in the current piece, or in a new one (on a new line when this one is full)."""
         size = len(json.dumps(row, ensure_ascii=False)) + 1
         if self.piece is None or self.used + size > REVIEW_BILAN_LINE:
-            piece = {"r": root, "f": rel, "d": []}
+            piece: dict[str, Any] = {"r": root, "f": rel, "d": []}
             head = len(json.dumps(piece, ensure_ascii=False)) + 1
             if self.line and self.used + head + size > REVIEW_BILAN_LINE:
                 self.done.append(self.line)
@@ -476,7 +488,7 @@ class _BilanLines:
         self.piece["d"].append(row)
         self.used += size
 
-    def parts(self) -> list[list[dict]]:
+    def parts(self) -> list[list[dict[str, Any]]]:
         """Every line, the one being filled included; none without a document."""
         return [*self.done, self.line] if self.line else self.done
 
@@ -484,31 +496,31 @@ class _BilanLines:
 class Review:
     """State machine for reviewing theme folders within a --decide pass."""
 
-    def __init__(self, actions, later):
+    def __init__(self, actions: list[dict[str, Any]], later: list[Any]) -> None:
         self.now = time.time()
         state, broken = _load_review_state()
         migrated = _migrate_review_rules(state)
         migrated = _sync_owner_rules(state) or migrated
         spared = _spare_no_trash_pending(state, later)
         self.state = state
-        self.files = state["files"]
-        self.withdrawn = state["withdrawn"]
-        self.read_as = None if broken or migrated or spared else json.dumps(state, sort_keys=True)
+        self.files: dict[str, dict[str, Any]] = state["files"]
+        self.withdrawn: dict[str, dict[str, Any]] = state["withdrawn"]
+        self.read_as: str | None = None if broken or migrated or spared else json.dumps(state, sort_keys=True)
         self.actions = actions
         self.later = later
-        self.planned = set()
-        self.by_server = None
-        self.roots = {}
-        self.index = None
+        self.planned: set[str] = set()
+        self.by_server: Callable[[str, str, Callable[[], str]], str | None] | None = None
+        self.roots: dict[str, bool] = {}
+        self.index: dict[tuple[str, str], set[str]] | None = None
         self.asked = 0
 
-    def changed(self):
+    def changed(self) -> bool:
         return json.dumps(self.state, sort_keys=True) != self.read_as
 
-    def save(self):
+    def save(self) -> None:
         write_json(REVIEW, self.state)
 
-    def returned(self, action, status):
+    def returned(self, action: dict[str, Any], status: str) -> None:
         key = f"{action['source']['racine']}|{nfc(action['source']['chemin'])}|{action['taille']}"
         if key not in self.files:
             return
@@ -519,7 +531,7 @@ class Review:
         else:
             self.files[key].update(state="failed", time=self.now)
 
-    def due(self, key):
+    def due(self, key: str) -> bool:
         entry = self.files.get(key)
         if not entry:
             return True
@@ -529,7 +541,7 @@ class Review:
             wait = REVIEW_AGAIN
         return self.now - entry.get("time", 0) >= wait
 
-    def why(self, entry, root=None):
+    def why(self, entry: dict[str, Any], root: str | None = None) -> str:
         reason = entry.get("reason") or ""
         if entry.get("twin") and not reason.startswith("copie identique"):
             reason = f"copie moins bonne de « {os.path.basename(entry['twin'])} »" + (f" : {reason}" if reason else "")
@@ -544,7 +556,7 @@ class Review:
             reason = (reason or "décision du modèle") + suffix
         return reason or "décision du modèle"
 
-    def mounted(self, root):
+    def mounted(self, root: str) -> bool:
         if root not in self.roots:
             try:
                 base = DRIVE if root == "drive" else ICLOUD
@@ -553,7 +565,7 @@ class Review:
                 self.roots[root] = False
         return self.roots[root]
 
-    def apply_pending(self):
+    def apply_pending(self) -> None:
         waiting = sorted(
             ((k, e) for k, e in self.files.items() if e.get("state") == "pending" and self.mounted(k.split("|", 1)[0])),
             key=lambda x: (x[1]["decision"] != "archiver", x[1].get("time", 0)),
@@ -564,7 +576,7 @@ class Review:
                 break
             done += self.apply(key, entry)
 
-    def apply(self, key, entry):
+    def apply(self, key: str, entry: dict[str, Any]) -> bool:
         """Carry out one decision: by the server in the Drive, otherwise in the plan the Mac applies."""
         root = key.split("|", 1)[0]
         base = DRIVE if root == "drive" else ICLOUD
@@ -598,12 +610,16 @@ class Review:
         return True
 
     @staticmethod
-    def _twin_is_gone(entry, base, archive):
+    def _twin_is_gone(entry: dict[str, Any], base: str, archive: str) -> bool:
         """True when the copy that justifies the deletion is neither in its folder nor in the archive."""
         twin = entry.get("twin")
-        return bool(twin) and not any(os.path.exists(os.path.join(base, *prefix, twin)) for prefix in ((), (archive,)))
+        return (
+            isinstance(twin, str)
+            and bool(twin)
+            and not any(os.path.exists(os.path.join(base, *prefix, twin)) for prefix in ((), (archive,)))
+        )
 
-    def _apply_by_server(self, entry, move):
+    def _apply_by_server(self, entry: dict[str, Any], move: _Move) -> None:
         """Archive or trash a Drive document now; three refusals give it up."""
         archiving = entry["decision"] == "archiver"
         outcome = self._archive_in_drive(entry, move) if archiving else self._trash_in_drive(move)
@@ -617,8 +633,9 @@ class Review:
         verb = "ARCHIVÉ" if archiving else "SUPPRIMÉ"
         log(f"{verb:8} {move.name}  ->  {outcome['dst']} (by the server) — {move.why}")
 
-    def _archive_in_drive(self, entry, move):
+    def _archive_in_drive(self, entry: dict[str, Any], move: _Move) -> dict[str, Any] | None:
         """Return the journal fields of the archiving, or None when the Drive refused it."""
+        assert self.by_server is not None
         folder = os.path.join(move.archive, os.path.dirname(entry["path"]))
         target = self.by_server(move.path, "archivage", lambda: drive_move(move.path, folder, move.name))
         if not target:
@@ -630,8 +647,10 @@ class Review:
             "detail": f"{move.why} ; archivé par le serveur dans le Drive{renamed}",
         }
 
-    def _trash_in_drive(self, move):
+    def _trash_in_drive(self, move: _Move) -> dict[str, Any] | None:
         """Return the journal fields of the deletion, or None when the Drive refused it."""
+        assert self.by_server is not None
+        assert DRIVE_RCLONE is not None
         remote = DRIVE_RCLONE + os.path.relpath(move.path, DRIVE)
         trashed = self.by_server(
             move.path,
@@ -642,7 +661,7 @@ class Review:
             return None
         return {"dst": "corbeille du Drive", "detail": f"{move.why} ; mis à la corbeille du Drive par le serveur"}
 
-    def _plan_for_mac(self, entry, move):
+    def _plan_for_mac(self, entry: dict[str, Any], move: _Move) -> None:
         """Add the action to the Mac's plan, and its journal line for when the plan is written."""
         if entry["decision"] == "archiver":
             target = {"racine": move.root, "chemin": nfc(os.path.join(move.archive, entry["path"]))}
@@ -658,11 +677,11 @@ class Review:
         fields = {"src": move.origin, "dst": dst, "detail": f"{move.why} ; {what}", **move.ai}
         self.later.append((event, move.name, fields))
 
-    def walk(self):
+    def walk(self) -> None:
         while self.step() and self.asked < REVIEW_PASS and time.time() - self.now < REVIEW_PASS_TIME:
             pass
 
-    def step(self):
+    def step(self) -> bool:
         if self.now < max(self.state.get("rest_until", 0), self.state.get("pause_until", 0)):
             return False
         cursor = tuple(self.state.get("cursor") or ())
@@ -674,7 +693,9 @@ class Review:
         self.walk_over()
         return False
 
-    def folder(self, root, base, cur, rel, names):
+    def folder(
+        self, root: str, base: str, cur: str, rel: str, names: list[str]
+    ) -> tuple[list[str], list[str], dict[str, str], list[str], bool] | None:
         if self.index is None:
             self.index = {}
             for k, entry in self.files.items():
@@ -701,7 +722,7 @@ class Review:
         for stale_key in self.index.get((root, rel), set()) - set(keys.values()):
             self.files.pop(stale_key, None)
 
-        def order(p):
+        def order(p: str) -> str:
             return nfc(os.path.basename(p)).lower()
 
         listed.sort(key=order)
@@ -718,11 +739,11 @@ class Review:
 
     def _apply_verdict_guards(
         self,
-        verdicts: dict[str, tuple],
+        verdicts: dict[str, tuple[Any, ...]],
         copies: dict[str, str],
         unread_docs: set[str],
         root: str,
-    ) -> dict[str, tuple]:
+    ) -> dict[str, tuple[Any, ...]]:
         """Downgrade trash verdicts to archive for unread documents or no-trash roots."""
         guarded = {
             p: ("archiver", *v[1:5], "supprimer, sur un nom seulement", v[6] or "supprimer")
@@ -782,7 +803,7 @@ class Review:
         self,
         batch: FolderBatch,
         path: str,
-        verdict: tuple,
+        verdict: tuple[Any, ...],
         unread_docs: set[str],
         archive: str,
     ) -> str:
@@ -827,7 +848,7 @@ class Review:
     def _record_verdicts(
         self,
         batch: FolderBatch,
-        verdicts: dict[str, tuple],
+        verdicts: dict[str, tuple[Any, ...]],
         unread_docs: set[str],
         archive: str,
         unanswered_count: int,
@@ -855,7 +876,7 @@ class Review:
         ):
             sweep[key_name] = sweep.get(key_name, 0) + count
 
-    def read(self, batch: FolderBatch):
+    def read(self, batch: FolderBatch) -> bool:
         """Review one FolderBatch via models and exact-copy detection, updating state and cursor."""
         self.asked += len(batch.chunk)
         copies = {p: k for p, k in exact_copies(batch.docs).items() if p in batch.chunk}
@@ -904,7 +925,7 @@ class Review:
             self.state["cursor"] = list(batch.here)
         return True
 
-    def walk_over(self):
+    def walk_over(self) -> None:
         sweep = self.state.pop("sweep", None) or {}
         self.state.update(cursor=None, rest_until=self.now + REVIEW_REST)
         after_rules = self.state.pop("bilan_at_end", None)
@@ -937,7 +958,7 @@ class Review:
                     "rien n'a bougé. Le détail est dans le journal d'activité"
                 )
 
-    def _bilan_row(self, root: str, base: str, cur: str, name: str) -> tuple[list, bool] | None:
+    def _bilan_row(self, root: str, base: str, cur: str, name: str) -> tuple[list[Any], bool] | None:
         """Build one compact BILAN row and its on-name flag for a file, or None if skipped."""
         if name.startswith(".") or not name.lower().endswith(REVIEW_EXT):
             return None
@@ -952,6 +973,7 @@ class Review:
         state, decision, conf = entry.get("state"), entry.get("decision"), entry.get("confidence")
         if state == "done":
             return None
+        row: list[Any]
         if not entry:
             row = [nfc(name), "n"]
         elif state == "unanswered":
@@ -969,7 +991,7 @@ class Review:
         on_name = bool(entry.get("unread")) and row[1] in ("g", "a", "s", "x")
         return row, on_name
 
-    def _log_bilan(self, out: list, totals: dict[str, int], count: int, on_name: int) -> None:
+    def _log_bilan(self, out: list[list[dict[str, Any]]], totals: dict[str, int], count: int, on_name: int) -> None:
         """Emit numbered BILAN JSON lines and the closing totals summary line."""
         for idx, part in enumerate(out, 1):
             log(f"BILAN   {idx}/{len(out)} {json.dumps(part, ensure_ascii=False, separators=(',', ':'))}")
@@ -989,13 +1011,15 @@ class Review:
             + f" (FILE_SORTER_CLEANUP={CLEANUP})"
         )
 
-    def bilan(self):
+    def bilan(self) -> None:
         """Log a compact folder-by-folder JSON summary of review.json once per REVIEW_BILAN."""
         if self.state.get("bilan") == REVIEW_BILAN:
             return
         if len([r for r in ("icloud", "drive") if self.mounted(r)]) < 2:
             return
-        lines, totals, count, on_name = _BilanLines(), {}, 0, 0
+        lines: _BilanLines = _BilanLines()
+        totals: dict[str, int] = {}
+        count, on_name = 0, 0
         for _, root, base, cur, rel, names in theme_walk(None):
             lines.folder()
             for name in sorted(names, key=lambda n: nfc(n).lower()):

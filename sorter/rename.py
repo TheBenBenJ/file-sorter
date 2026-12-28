@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
+from collections.abc import Callable, Iterator
+from typing import Any
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if HERE not in sys.path:
@@ -82,7 +84,7 @@ SCHEMA = {
 }
 
 
-def batches():
+def batches() -> Iterator[tuple[str, list[str]]]:
     for r, ds, fs in os.walk(ROOT):
         if CODE_MARKERS & set(ds + fs) or any(x.endswith((".sln", ".csproj", ".xcodeproj")) for x in ds + fs):
             ds[:] = []  # code project: left alone
@@ -96,7 +98,7 @@ def batches():
             yield rel, [os.path.join(r, f) for f in fs[i : i + BATCH]]
 
 
-def propose(rel, files):
+def propose(rel: str, files: list[str]) -> list[dict[str, Any]]:
     # The prompt stays in French: the convention it applies produces French names.
     blocks = []
     for p in files:
@@ -155,7 +157,7 @@ Le champ "fichier" reprend EXACTEMENT le nom donné après "###". Réponds pour 
     return out
 
 
-def plan(prefix=None):
+def plan(prefix: str | None = None) -> None:
     todo = [b for b in batches() if not prefix or b[0].startswith(prefix)]
     print(f"{sum(len(f) for _, f in todo)} files in {len(todo)} batches", flush=True)
     res = []
@@ -171,7 +173,7 @@ def plan(prefix=None):
         e.pop("collision_avec", None)
         e.pop("doublon_exact", None)
     # collisions and exact duplicates
-    seen = {}
+    seen: dict[str, dict[str, Any]] = {}
     for e in res:
         e["identique"] = e["de"] == e["vers"]
         k = e["vers"].lower()
@@ -195,11 +197,11 @@ def plan(prefix=None):
     )
 
 
-def _norm_lower(text):
+def _norm_lower(text: str) -> str:
     return unicodedata.normalize("NFC", text).lower()
 
 
-def apply():
+def apply() -> None:
     with open(PLAN, encoding="utf-8") as handle:
         res = json.load(handle)
     undo_log = []
@@ -237,7 +239,7 @@ def apply():
     )
 
 
-def undo():
+def undo() -> None:
     with open(UNDO, encoding="utf-8") as handle:
         entries = json.load(handle)
     for u in reversed(entries):
@@ -247,4 +249,5 @@ def undo():
 
 
 if __name__ == "__main__":
-    {"plan": plan, "apply": apply, "undo": undo}[sys.argv[1]](*sys.argv[2:])
+    commands: dict[str, Callable[..., None]] = {"plan": plan, "apply": apply, "undo": undo}
+    commands[sys.argv[1]](*sys.argv[2:])
