@@ -29,12 +29,12 @@ TAKEN = re.compile(r"(\d{4})-(\d\d)-(\d\d)\D+(\d\d)[.:h](\d\d)")
 
 @dataclass(slots=True)
 class Found:
-    """A screenshot recognised, and the words that did it."""
+    """A screenshot recognised, and why (French: the activity journal shows it)."""
 
     path: str
     topic: Topic
     into: str
-    words: str
+    reason: str
 
 
 @dataclass(slots=True)
@@ -43,16 +43,18 @@ class Seen:
 
     names: set[str] = field(default_factory=set)
     census: dict[str, str] = field(default_factory=dict)  # what the journal last said of each folder
+    doubts: dict[str, dict[str, str]] = field(default_factory=dict)  # topic folder -> name|size -> its lone word
 
     @classmethod
     def load(cls) -> Seen:
         raw = read_json(SCREENS_SEEN, {})
-        return (
-            cls(set(raw.get("seen", [])), raw.get("census", {})) if raw.get("topics") == TOPICS.fingerprint else cls()
-        )
+        if raw.get("topics") != TOPICS.fingerprint:
+            return cls()
+        return cls(set(raw.get("seen", [])), raw.get("census", {}), raw.get("doubts", {}))
 
     def save(self) -> None:
-        write_json(SCREENS_SEEN, {"topics": TOPICS.fingerprint, "seen": sorted(self.names), "census": self.census})
+        state = {"seen": sorted(self.names), "census": self.census, "doubts": self.doubts}
+        write_json(SCREENS_SEEN, {"topics": TOPICS.fingerprint, **state})
 
 
 def png_size(path: str) -> tuple[int, int] | None:
@@ -145,18 +147,44 @@ def _case(path: str, screens: Screens, since: float, latest: float, *, selection
     return "to read" if selection or size in screens.sizes else f"of {size[0]}x{size[1]}"
 
 
-def _words(path: str, screens: Screens, read: Callable[[str], str]) -> str | None:
-    """The words that recognise a screenshot; one that cannot be read is left where it is, for good."""
+def _recognise(path: str, screens: Screens, read: Callable[[str], str]) -> tuple[str | None, str | None]:
+    """(the words that recognise a screenshot, else its lone weak word); one that cannot be read stays, for good."""
     try:
         text = read(path)
     except (RuntimeError, subprocess.TimeoutExpired) as exc:
         log(f"screens: {os.path.basename(path)} not read: {type(exc).__name__} {str(exc)[:150]}")
-        return None
+        return None, None
     words = screens.recognise(text)
-    if not words:
-        hint = screens.hint(text) or "none of the topic's words"
-        log(f"screens: {os.path.basename(path)} left: {hint}, {len(text.split())} words read")
-    return words
+    if words:
+        return words, None
+    hint = screens.hint(text)
+    log(
+        f"screens: {os.path.basename(path)} left: {hint or "none of the topic's words"}, {len(text.split())} words read"
+    )
+    return None, hint
+
+
+def _series(topic: Topic, screens: Screens, seen: Seen, found: list[Found]) -> list[Found]:
+    """The doubtful screenshots taken within minutes of one recognised, at this pass or before (it is in the folder)."""
+    doubts = seen.doubts.get(topic.folder, {})
+    if not doubts or not screens.series_minutes:
+        return []
+    into, folder = real_path(screens.into), source_folder(screens.source)
+    filed = [os.path.join(into, name) for name in os.listdir(into) if TAKEN.search(name)] if into else []
+    times = [taken_at(path) for path in filed + [one.path for one in found if one.topic is topic]]
+    names = {nfc(name): name for name in os.listdir(folder)}
+    joined: list[Found] = []
+    for key, word in list(doubts.items()):
+        name = names.get(key.rpartition("|")[0])
+        if name is None:
+            del doubts[key]
+            continue
+        path = os.path.join(folder, name)
+        if any(abs(taken_at(path) - time_) <= screens.series_minutes * 60 for time_ in times):
+            del doubts[key]
+            reason = f"« {word} » lu sur la capture, prise juste avant ou après une autre de ce sujet"
+            joined.append(Found(path, topic, screens.into, reason))
+    return joined
 
 
 def look(read: Callable[[str], str] = read_text) -> tuple[list[Found], Seen]:
@@ -168,10 +196,13 @@ def look(read: Callable[[str], str] = read_text) -> tuple[list[Found], Seen]:
             if count >= PASS_SCREENS or time.time() > stop:
                 break
             count += 1
-            words = _words(path, screens, read)
+            words, hint = _recognise(path, screens, read)
             seen.names.add(key)
             if words:
-                found.append(Found(path, topic, screens.into, words))
-    if count:
+                found.append(Found(path, topic, screens.into, f"« {words} » lu sur la capture"))
+            elif hint:
+                seen.doubts.setdefault(topic.folder, {})[key] = hint
+        found += _series(topic, screens, seen, found)
+    if count or found:
         log(f"screens: {count} read, {len(found)} for a topic")
     return found, seen
