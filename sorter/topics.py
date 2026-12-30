@@ -60,6 +60,11 @@ class Screens:
         weak = [word for word in self.weak if f" {word} " in padded]
         return ", ".join(weak[:2]) if len(weak) >= 2 else None
 
+    def hint(self, text: str) -> str | None:
+        """The lone weak word of a screenshot left aside: what the journal may quote of a private screen, no more."""
+        padded = f" {plain(text)} "
+        return next((word for word in self.weak if f" {word} " in padded), None)
+
 
 @dataclass(slots=True, frozen=True)
 class Topic:
