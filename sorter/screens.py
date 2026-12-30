@@ -23,6 +23,7 @@ PASS_SCREENS = 25  # read in one pass: about three seconds each
 PASS_SECONDS = 150
 READ_SECONDS = 60
 PNG_MARK = b"\x89PNG\r\n\x1a\n"
+NUMBERED = re.compile(r" ?\(\d+\)\.png$", re.I)  # « Capture … (2).png »: another screen of the same shot
 TAKEN = re.compile(r"(\d{4})-(\d\d)-(\d\d)\D+(\d\d)[.:h](\d\d)")
 
 
@@ -106,12 +107,15 @@ def _to_read(screens: Screens, seen: Seen) -> list[tuple[str, str]]:
     latest = time.time() - screens.min_age_hours * 3600
     ready: list[tuple[str, str]] = []
     census: Counter[str] = Counter()
-    for name in sorted(os.listdir(folder)):
+    names = os.listdir(folder)
+    several = {NUMBERED.sub("", name) for name in names if NUMBERED.search(name)}
+    for name in sorted(names):
         path = os.path.join(folder, name)
         if name.startswith(".") or not os.path.isfile(path):
             continue
         key = f"{nfc(name)}|{os.path.getsize(path)}"
-        case = _case(path, screens, since, latest)
+        alone = NUMBERED.sub("", name).removesuffix(".png") not in several
+        case = _case(path, screens, since, latest, selection=screens.selections and alone)
         if case == "to read" and key in seen.names:
             case = "read"
         census[case] += 1
@@ -124,8 +128,10 @@ def _to_read(screens: Screens, seen: Seen) -> list[tuple[str, str]]:
     return ready
 
 
-def _case(path: str, screens: Screens, since: float, latest: float) -> str:
-    """Why a screenshot is to read or not, in the journal's words; a size left out is named, for topics.json."""
+def _case(path: str, screens: Screens, since: float, latest: float, *, selection: bool) -> str:
+    """Why a screenshot is to read or not, in the journal's words; a size left out is named, for topics.json.
+
+    `selection`: taken on its own and wanted whatever its size. A shot of whole screens makes a file for each."""
     if not path.lower().endswith(".png"):
         return "not PNG"
     taken = taken_at(path)
@@ -136,7 +142,7 @@ def _case(path: str, screens: Screens, since: float, latest: float) -> str:
     size = png_size(path)
     if size is None:
         return "not PNG"
-    return "to read" if size in screens.sizes else f"of {size[0]}x{size[1]}"
+    return "to read" if selection or size in screens.sizes else f"of {size[0]}x{size[1]}"
 
 
 def _words(path: str, screens: Screens, read: Callable[[str], str]) -> str | None:

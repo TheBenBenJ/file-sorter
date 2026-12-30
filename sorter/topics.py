@@ -25,7 +25,9 @@ def plain(text: str) -> str:
 
 @dataclass(slots=True, frozen=True)
 class Screens:
-    """Which screenshots of `source` join the topic: their size, their age, the words read on them."""
+    """Which screenshots of `source` join the topic: their size, their age, the words read on them.
+
+    `sizes` are whole screens; with `selections`, the parts of a screen, of any size, are read too."""
 
     source: str
     into: str
@@ -34,6 +36,7 @@ class Screens:
     min_age_hours: float
     strong: tuple[str, ...]
     weak: tuple[str, ...]
+    selections: bool = False
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Screens:
@@ -45,6 +48,7 @@ class Screens:
             min_age_hours=float(raw.get("min_age_hours", 48)),
             strong=tuple(plain(word) for word in raw.get("strong", [])),
             weak=tuple(plain(word) for word in raw.get("weak", [])),
+            selections=bool(raw.get("selections")),
         )
 
     def recognise(self, text: str) -> str | None:

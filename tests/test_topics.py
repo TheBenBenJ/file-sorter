@@ -3,6 +3,7 @@
 their text, the kept files asked again when the rules change, the small folders dropped into an inbox.
 Runs in a sandbox: a copy of the code with the example settings, fake iCloud and Drive folders, no model asked."""
 
+import dataclasses
 import json
 import os
 import shutil
@@ -217,6 +218,16 @@ class TestScreens(Sandbox):
         write(SCREENS / f"Capture {recent}.png", png(2560, 1440))
         write(SCREENS / "Capture 2025-12-31 23.00.00.png", png(2560, 1440))
         self.assertEqual(self.look({}), [])
+
+    def test_a_selection_is_read_and_the_other_screens_of_a_shot_are_not(self) -> None:
+        topic = config.TOPICS.topics[0]
+        wanted = dataclasses.replace(topic, screens=dataclasses.replace(topic.screens, selections=True))
+        self.patch(screens, "TOPICS", dataclasses.replace(config.TOPICS, topics=(wanted,)))
+        shot, selection = "Capture 2026-03-01 12.00.00", "Capture 2026-03-01 13.00.00.png"
+        for name, size in ((f"{shot}.png", (1512, 982)), (f"{shot} (2).png", (2560, 1440)), (selection, (900, 700))):
+            write(SCREENS / name, png(*size))
+        texts = {f"{shot} (2).png": "philatélie", selection: "philatélie"}
+        self.assertEqual(self.look(texts), [f"{shot} (2).png", selection])
 
     def test_the_journal_says_once_why_nothing_is_read(self) -> None:
         write(SCREENS / f"Capture {STAMP} (2).png", png(1920, 1080))
