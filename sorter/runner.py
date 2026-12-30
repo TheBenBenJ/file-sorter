@@ -541,14 +541,13 @@ def _plan_screens(ctx: _DecideContext) -> screens.Seen | None:
     for screen in found:
         name = nfc(os.path.basename(screen.path))
         target = {"racine": "icloud", "chemin": f"{screen.into}/{name}"}
-        reason = f"« {screen.words} » lu sur la capture"
-        ctx.actions.append(make_action("ranger", screen.path, cible=target, confiance=1.0, raison=reason))
-        log(f"PLAN    {name}  ->  {target['chemin']} — {reason}")
+        ctx.actions.append(make_action("ranger", screen.path, cible=target, confiance=1.0, raison=screen.reason))
+        log(f"PLAN    {name}  ->  {target['chemin']} — {screen.reason}")
         ctx.later += filed(
             name,
             where(os.path.dirname(screen.path)),
             place("icloud", target["chemin"]),
-            {"raison": reason},
+            {"raison": screen.reason},
             {},
             "le Mac la range à son prochain passage",
         )

@@ -222,6 +222,23 @@ class TestScreens(Sandbox):
         self.assertIn(f"screens: Capture {STAMP} b.png left: none of the topic's words, 1 words read", said)
         self.assertNotIn("secret", " ".join(said))
 
+    def test_a_lone_word_is_enough_in_a_series(self) -> None:
+        """Whichever came first, at the same pass or at a later one; an hour away, it is another matter."""
+        topic = config.TOPICS.topics[0]
+        wanted = dataclasses.replace(topic, screens=dataclasses.replace(topic.screens, series_minutes=10))
+        self.patch(screens, "TOPICS", dataclasses.replace(config.TOPICS, topics=(wanted,)))
+        names = [f"Capture 2026-03-01 {hour}.png" for hour in ("12.00.00", "12.05.00", "12.12.00", "14.00.00")]
+        for name in names:
+            write(SCREENS / name, png(2560, 1440, name))
+        texts = dict.fromkeys(names, "catalogue")
+        self.assertEqual(self.look(texts), [])
+        late = "Capture 2026-03-01 12.08.00.png"
+        write(SCREENS / late, png(2560, 1440))
+        self.assertEqual(self.look({late: "philatélie"}), [late, *names[:3]])
+        self.assertEqual(self.look({}), [])
+        write(STAMPS / "Captures/Capture 2026-03-01 14.05.00.png")
+        self.assertEqual(self.look({}), [names[3]])
+
     def test_only_the_size_and_the_age_the_topic_names(self) -> None:
         recent = time.strftime("%Y-%m-%d %H.%M.%S", time.localtime(time.time() - 3600))
         write(SCREENS / f"Capture {STAMP} (2).png", png(1920, 1080))

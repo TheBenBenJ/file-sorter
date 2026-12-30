@@ -27,7 +27,8 @@ def plain(text: str) -> str:
 class Screens:
     """Which screenshots of `source` join the topic: their size, their age, the words read on them.
 
-    `sizes` are whole screens; with `selections`, the parts of a screen, of any size, are read too."""
+    `sizes` are whole screens; with `selections`, the parts of a screen, of any size, are read too.
+    One weak word is enough within `series_minutes` of a screenshot recognised: register pages follow each other."""
 
     source: str
     into: str
@@ -37,6 +38,7 @@ class Screens:
     strong: tuple[str, ...]
     weak: tuple[str, ...]
     selections: bool = False
+    series_minutes: float = 0
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Screens:
@@ -49,6 +51,7 @@ class Screens:
             strong=tuple(plain(word) for word in raw.get("strong", [])),
             weak=tuple(plain(word) for word in raw.get("weak", [])),
             selections=bool(raw.get("selections")),
+            series_minutes=float(raw.get("series_minutes", 0)),
         )
 
     def recognise(self, text: str) -> str | None:
