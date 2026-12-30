@@ -84,12 +84,28 @@ def read_text(path: str) -> str:
     return done.stdout
 
 
+def _same_name(name: str) -> str:
+    """A folder name as people read it: the Mac decomposes accents and may curl apostrophes, Linux compares bytes."""
+    return nfc(name).replace("\u2019", "'")
+
+
+def source_folder(source: str) -> str:
+    """The real path of a topic's screenshots folder. One that is missing is said: silence would look like no match."""
+    path = ICLOUD
+    for wanted in source.split("/"):
+        real = next((name for name in os.listdir(path) if _same_name(name) == _same_name(wanted)), None)
+        if real is None:
+            raise FileNotFoundError(f"no folder « {source} » in iCloud")
+        path = os.path.join(path, real)
+    return path
+
+
 def _to_read(screens: Screens, seen: Seen) -> Iterator[tuple[str, str]]:
     """(path, name|size) of the screenshots old enough and not read yet; those of another size count as read."""
-    folder = os.path.join(ICLOUD, screens.source)
+    folder, other_sizes = source_folder(screens.source), 0
     since = datetime.fromisoformat(screens.since).timestamp()
     latest = time.time() - screens.min_age_hours * 3600
-    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+    for name in sorted(os.listdir(folder)):
         path = os.path.join(folder, name)
         if name.startswith(".") or not name.lower().endswith(".png") or not os.path.isfile(path):
             continue
@@ -100,6 +116,9 @@ def _to_read(screens: Screens, seen: Seen) -> Iterator[tuple[str, str]]:
             yield path, key
         else:
             seen.names.add(key)
+            other_sizes += 1
+    if other_sizes:
+        log(f"screens: {other_sizes} of another size left alone")
 
 
 def _words(path: str, screens: Screens, read: Callable[[str], str]) -> str | None:

@@ -10,6 +10,7 @@ import struct
 import sys
 import tempfile
 import time
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -216,6 +217,23 @@ class TestScreens(Sandbox):
         write(SCREENS / f"Capture {recent}.png", png(2560, 1440))
         write(SCREENS / "Capture 2025-12-31 23.00.00.png", png(2560, 1440))
         self.assertEqual(self.look({}), [])
+
+    def test_the_folder_as_the_mac_spells_it(self) -> None:
+        """Decomposed accents and a curly apostrophe: the same folder for a person, another one for Linux."""
+        spelled = ICLOUD / unicodedata.normalize("NFD", "80 Images/Captures d\u2019écran")
+        SCREENS.rmdir()
+        write(spelled / f"Capture {STAMP}.png", png(2560, 1440))
+        self.addCleanup(shutil.rmtree, spelled)
+        self.addCleanup(SCREENS.mkdir)
+        self.assertEqual(self.look({f"Capture {STAMP}.png": "philatélie"}), [f"Capture {STAMP}.png"])
+
+    def test_a_missing_folder_is_said_and_the_sorting_goes_on(self) -> None:
+        SCREENS.rmdir()
+        self.addCleanup(SCREENS.mkdir)
+        said: list[str] = []
+        self.patch(runner, "log", said.append)
+        self.decide({})
+        self.assertTrue(any("no folder « 80 Images/Captures d'écran »" in line for line in said), said)
 
     def test_one_that_cannot_be_read_does_not_hold_the_others(self) -> None:
         for name in "ab":
