@@ -212,6 +212,16 @@ class TestScreens(Sandbox):
         self.assertEqual(self.look(texts), names[:2])
         self.assertEqual(self.look({}), [])
 
+    def test_a_screenshot_left_aside_says_its_lone_word_and_nothing_private(self) -> None:
+        said: list[str] = []
+        self.patch(screens, "log", said.append)
+        for name in "ab":
+            write(SCREENS / f"Capture {STAMP} {name}.png", png(2560, 1440, name))
+        self.look({f"Capture {STAMP} a.png": "catalogue secret", f"Capture {STAMP} b.png": "secret"})
+        self.assertIn(f"screens: Capture {STAMP} a.png left: catalogue, 2 words read", said)
+        self.assertIn(f"screens: Capture {STAMP} b.png left: none of the topic's words, 1 words read", said)
+        self.assertNotIn("secret", " ".join(said))
+
     def test_only_the_size_and_the_age_the_topic_names(self) -> None:
         recent = time.strftime("%Y-%m-%d %H.%M.%S", time.localtime(time.time() - 3600))
         write(SCREENS / f"Capture {STAMP} (2).png", png(1920, 1080))

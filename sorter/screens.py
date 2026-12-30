@@ -148,10 +148,15 @@ def _case(path: str, screens: Screens, since: float, latest: float, *, selection
 def _words(path: str, screens: Screens, read: Callable[[str], str]) -> str | None:
     """The words that recognise a screenshot; one that cannot be read is left where it is, for good."""
     try:
-        return screens.recognise(read(path))
+        text = read(path)
     except (RuntimeError, subprocess.TimeoutExpired) as exc:
         log(f"screens: {os.path.basename(path)} not read: {type(exc).__name__} {str(exc)[:150]}")
         return None
+    words = screens.recognise(text)
+    if not words:
+        hint = screens.hint(text) or "none of the topic's words"
+        log(f"screens: {os.path.basename(path)} left: {hint}, {len(text.split())} words read")
+    return words
 
 
 def look(read: Callable[[str], str] = read_text) -> tuple[list[Found], Seen]:
