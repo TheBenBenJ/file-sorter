@@ -216,6 +216,7 @@ class TestScreens(Sandbox):
         recent = time.strftime("%Y-%m-%d %H.%M.%S", time.localtime(time.time() - 3600))
         write(SCREENS / f"Capture {STAMP} (2).png", png(1920, 1080))
         write(SCREENS / f"Capture {recent}.png", png(2560, 1440))
+        write(SCREENS / "Capture 2026-03-01 13.00.00.png", png(900, 700))
         write(SCREENS / "Capture 2025-12-31 23.00.00.png", png(2560, 1440))
         self.assertEqual(self.look({}), [])
 
