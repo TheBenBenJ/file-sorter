@@ -12,6 +12,7 @@ Operational guide for modifying `file-sorter` cleanly and safely. Full behavior 
 | `sorter/files.py` | Inbox discovery, OOXML/PDF/text extraction, deduplication, safe path checks, `plan.json` action builder |
 | `sorter/topics.py` | Topics (`topics.json`, optional): folders by subject, their part of the filing question, their threshold and tag |
 | `sorter/screens.py` | Screenshots of a topic, recognised by OCR on the server (`tesseract`, never a model), planned for the Mac |
+| `sorter/moves.py` | Moves the owner asked for (`moves.json`, optional), planned once for the Mac; names found whatever their spelling |
 | `sorter/kept.py` | Kept files to ask again when the rules change, daily comparison with the filed documents (`kept-again.json`) |
 | `sorter/drive.py` | Google Drive write operations via `rclone` (`DriveError`, `drive_unique`, `drive_move`) |
 | `sorter/models.py` | LLM prompts, strict JSON schemas, local OpenAI-compatible model + Antigravity/Claude/Codex CLI routing (stand-ins when the selected agent is signed out, at its limit or missing), shadow comparison, validation |
@@ -31,7 +32,7 @@ Operational guide for modifying `file-sorter` cleanly and safely. Full behavior 
 - **Contracts**: keep French log prefixes (`RANGÉ`, `GARDÉ`, `DOUBLON`, `DÉPOSÉ`, `VERSÉ`, `LAISSÉ`, `PLAN`, `MAC`, `ERREUR`, `SANS RÉPONSE`, `ATTENTE`, `TROP GROS`, `À DÉPOSER`, `BILAN`, `RELU`, `REVU`), French JSON contract keys (`plan.json`, `results.json`, `SCHEMA`, `REVIEW_SCHEMA`, `activity.jsonl`), and French user-facing prompts/notifications unchanged.
 - **Language**: 100% of code, filenames, comments, docstrings, tests, docs, and commit messages in **English**.
 - **Tests & docs**: every new rule, safeguard, or bug fix requires offline tests in `tests/test_*.py`, and `README.md`/`CLAUDE.md`/`AGENTS.md` must stay up to date.
-- **Privacy & secrets**: never commit real `settings.json`, `convention.md`, `rules.md`, `review-rules.md`, `topics.json`, `data/`, logs, or private filenames.
+- **Privacy & secrets**: never commit real `settings.json`, `convention.md`, `rules.md`, `review-rules.md`, `topics.json`, `moves.json`, `data/`, logs, or private filenames.
 - **Pull requests** (Benjamin, 15/12/2026): use one dedicated branch and pull request per development, link the ticket and checks, merge after applicable CI passes without waiting for human approval, then verify deployment. If CI explicitly skips all changed paths, record the skipped CI and run local checks. Never push directly to `main` or `production`.
 - **Validation**: before every commit, run:
   ```sh

@@ -3,12 +3,14 @@ settings.json
 rules.md
 convention.md
 topics.json
+moves.json
 # Apps Script source: personal Gmail queries and Drive folder id, deployed by hand in Google
 gmail-invoices.gs
 # State and data written by the scripts (and the VAT check's state, written by another program)
 kept.json
 kept-again.json
 screens.json
+moves-seen.json
 tidiness-state.json
 vat-state.json
 plan.json
