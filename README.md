@@ -14,12 +14,24 @@ Inboxes: Google Drive `00 À trier`, the main one (the Mac pours the documents o
 
 For each file at least 60 seconds old (15 per pass): a short text extract (`pdftotext`, `textutil`, the XML inside office files) or an image preview, then the files with text go to a local model (an OpenAI-compatible API, `FILE_SORTER_LOCAL_URL`: on the home server, llama.cpp's `llama-server` with Qwen 3.5 9B; no tool, a strict JSON schema, a few files per question) and the others (scans, images: the local model reads no image) to one `claude -p` call with the Read tool only. The model answers in JSON for each file: destination, new name, confidence, reason. With `FILE_SORTER_SHADOW=1` (the home server's setting from 04/11/2026, until the owner lifts it), Claude still decides for every file and the local model's answers for the files with text are only compared: each file they would not file the same way, folder or name, is a `shadow:` line of the log. The script validates and acts:
 
-- confidence below 0.7, or a destination outside the existing tree (one new sub-folder level is allowed): the file stays in its `00 À trier` (an invoice from Gmail, a download of Chrome's folder or of the Drive's root, or one of `~/Downloads` in the original mode, is moved to the Drive's, so that the root stays tidy; a mail attachment stays in `00 Pièces jointes`) and is remembered in `kept.json` so it is not asked about again;
+- confidence below 0.7 (a [topic](#topics) may ask for less), or a destination outside the existing tree (one new sub-folder level is allowed): the file stays in its `00 À trier` (an invoice from Gmail, a download of Chrome's folder or of the Drive's root, or one of `~/Downloads` in the original mode, is moved to the Drive's, so that the root stays tidy; a mail attachment stays in `00 Pièces jointes`) and is remembered in `kept.json`. It is asked about again, once, when `rules.md`, `convention.md` or the topics change (10 per pass at most, after the new files; `kept-again.json`), and goes away like any other copy when an identical file has been filed since (compared once a day, without a model);
+- a small folder dropped into a `00 À trier` (« transfer-… », a few photos: 20 documents at most, no folder inside) is sorted file by file, then removed once empty; any other folder is left alone;
 - never overwrite: a name already taken gets ` (2)`;
 - an exact copy (SHA-1) of a document already filed in iCloud goes to the Trash, never deleted;
 - editable files (`.docx`, `.xlsx`, `.pptx`…) go to the same path in the Drive, where the Apps Script converts them to Google Docs and Sheets; finished documents (PDF, images) go to iCloud, the archive;
 - photos and screenshots keep their name;
 - from `~/Downloads`, only documents (PDF, images, office and iWork files, text, CSV) of 50 MB at most go to the Drive; installers, archives, videos and bigger files stay in Downloads (a too big document is reported once), are never deleted, and are listed on the dashboard after 7 days.
+
+### Topics
+
+The tree files a document by its nature. A **topic** gathers one matter whatever its documents are, a hobby or a research for example: `topics.json`, optional, beside `rules.md` (`topics.example.json` shows its format, `sorter/topics.py` explains each key).
+
+- Its `rules` end the filing question and win over `rules.md` and `convention.md`: what belongs there, what does not, how to name it.
+- Its `threshold` replaces 0.7 for its own folder only: a mistake there costs little.
+- Its `tag` (« [Timbres] ») is what the mail sorter writes in the name of an attachment whose mail belongs to the topic. A strong hint for the model, never an order (an identity card sent for a request stays an identity card), and it never stays in the final name.
+- Its `screens` are the screenshots that belong to it: those of the sizes given, taken since a day, are read by `tesseract` on the server, never by a model (a full screen shows anything), and join the topic with one `strong` word or two `weak` ones. They keep their names. They wait `min_age_hours` first, for a programme that watches the screenshots folder. 25 per pass; what was read is kept in `screens.json`, and read again when the topics change. The others stay where they are.
+
+Add the topic's folder to the settings' `paquets` to keep the review below out of it.
 
 ### The review of the theme folders: keep, archive or trash
 
@@ -81,6 +93,7 @@ Requirements: Python 3.9+ (standard library only), a local model behind an OpenA
 
 ```sh
 cp settings.example.json settings.json   # owner description, Drive path, folders where loose files are fine
+cp topics.example.json topics.json         # optional: folders by topic
 cp rules.example.md rules.md             # filing rules, injected into the prompt
 cp convention.example.md convention.md   # naming convention, injected into the prompt
 mkdir data                               # journals of rename.py and apply_plan.py
@@ -133,7 +146,7 @@ Logs: on the Mac `~/Library/Logs/file-sorter.log`; on the server the service jou
 | Symptom | Cause | Remedy |
 |---|---|---|
 | « Resource deadlock avoided » (Errno 11) | the iCloud or Drive file is only in the cloud, and a launchd job may not download it by default | `sort.py` allows itself to (`setiopolicy_np`, at start on the Mac); `materialize()` also asks `brctl download` for iCloud and retries on the next pass |
-| A file is never filed | it was left (`GARDÉ`), or the model skipped it or did not answer (`SANS RÉPONSE`: with the local model, its reason, for example `injoignable` or `trop long pour un créneau`) | read the log; remove its line from `kept.json` (server: `name|size`, Mac: `name|size|mtime`) to have it examined again |
+| A file is never filed | it was left (`GARDÉ`), or the model skipped it or did not answer (`SANS RÉPONSE`: with the local model, its reason, for example `injoignable` or `trop long pour un créneau`) | read the log; it is examined again by itself when the rules change; to force one, remove its line from `kept.json` (server: `name|size`, Mac: `name|size|mtime`) |
 | A file waits in `00 À trier` | Mac asleep, plan not fetched yet, mounts a few minutes behind | wait for the next pass, or run the relay by hand; an action not returned within 7 days is dropped by the server |
 | A rule or convention change has no effect | the server has its own copy of the personal files | copy `settings.json`, `rules.md` and `convention.md` to the server again |
 | A document was archived or trashed by mistake | a decision of the review (`archivé`, `supprimé` in the journal, with the reason) | archived: move it back from `90 Archives`, the path is the same; trashed: the Mac's Trash keeps it 30 days (the review trashes nothing in the Drive). A rule in `rules.md` keeps its kind from then on; `FILE_SORTER_CLEANUP=off` in the server's unit stops the review |
@@ -145,7 +158,7 @@ Before deploying a change: `python3 -I -m py_compile sort.py`, then `python3 -I 
 
 ## Security
 
-- No secrets in the repo. Personal files (`settings.json`, `rules.md`, `convention.md`, `kept.json`, `gmail-invoices.gs`) and all state files are ignored by git, under their former French names too; the `*.example.*` files show their format.
+- No secrets in the repo. Personal files (`settings.json`, `rules.md`, `convention.md`, `topics.json`, `kept.json`, `gmail-invoices.gs`) and all state files are ignored by git, under their former French names too; the `*.example.*` files show their format.
 - Documents are untrusted input, and a document can try to give instructions. Claude runs with `--tools Read --allowedTools Read` (it can read, not write, move or run anything), `--strict-mcp-config` with no MCP server (no connectors: no mail, no drive, no web), `--setting-sources project` (no user settings, hooks or permissions), `--no-session-persistence`, and `--add-dir` limited to the inboxes and the preview folder. The local model gets no tool at all: it only answers in a strict JSON schema (one answer per file, the names of the files asked as a closed list, strings of bounded length), at temperature 0 and without thinking. Either answer is data that the script checks the same way; the worst a crafted document can do is get itself filed in a wrong existing folder, under a wrong cleaned name, or left in the inbox. A file of the Drive's root that Claude must read itself is handed over as a copy in the preview folder: `--add-dir` never opens the whole Drive. In the review, Claude may read only the folder under review (and the previews); there a crafted document could also get documents of its own folder archived (moved, at the same path, into the archive) or sent to the trash (kept 30 days), each one in the journal with its reason: the trial shows what the review would do before anything moves.
 - The server reads through read-only mounts and cannot write into iCloud. In the Drive it writes only through `sort.py`'s own calls: a file of an inbox moved into the tree (the destination validated as for the Mac: an existing folder or one new level, a cleaned name, never an inbox; the name checked against Google first, so nothing is overwritten), a doubtful invoice moved into `00 À trier`, a duplicate sent to the Drive's trash, and, once the review's trial is lifted, a document of a theme folder moved into the archive at the same path (the review never trashes in the Drive); nothing is deleted for good. Google has no narrower grant than the whole Drive for files the server did not create, so the grant is kept in the server account that runs the sorting and nowhere else.
 - The Mac checks every action again: paths must stay inside iCloud or the Drive, the source must be in an inbox (in a numbered theme folder for the review's actions, never the archive, the photos nor the bundles), the target never an inbox (inside the same root's archive for `archiver`; `supprimer` never in the Drive; for a copy to trash, the one kept in its place must still exist), and the size must not have changed since the decision.

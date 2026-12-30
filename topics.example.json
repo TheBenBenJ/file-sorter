@@ -1,0 +1,19 @@
+{
+ "topics": [
+  {
+   "folder": "70 Loisirs/Timbres",
+   "tag": "[Timbres]",
+   "threshold": 0.5,
+   "rules": "tout ce qui concerne la collection de timbres (catalogues, estimations, échanges), même au nom d'une autre personne. Une facture professionnelle n'y va pas. Nom : « AAAA-MM-JJ Pays - Série », la date étant celle du timbre.",
+   "screens": {
+    "source": "80 Images/Captures d'écran",
+    "into": "70 Loisirs/Timbres/Captures",
+    "sizes": [{"width": 2560, "height": 1440}],
+    "since": "2026-01-01",
+    "min_age_hours": 48,
+    "strong": ["philatélie"],
+    "weak": ["timbre", "timbres", "catalogue", "oblitéré"]
+   }
+  }
+ ]
+}
