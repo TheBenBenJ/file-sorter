@@ -29,7 +29,7 @@ The tree files a document by its nature. A **topic** gathers one matter whatever
 - Its `rules` end the filing question and win over `rules.md` and `convention.md`: what belongs there, what does not, how to name it.
 - Its `threshold` replaces 0.7 for its own folder only: a mistake there costs little.
 - Its `tag` (« [Timbres] ») is what the mail sorter writes in the name of an attachment whose mail belongs to the topic. A strong hint for the model, never an order (an identity card sent for a request stays an identity card), and it never stays in the final name.
-- Its `screens` are the screenshots that belong to it: those of the sizes given, taken since a day, are read by `tesseract` on the server, never by a model (a full screen shows anything), and join the topic with one `strong` word or two `weak` ones. They keep their names. They wait `min_age_hours` first, for a programme that watches the screenshots folder. 25 per pass; what was read is kept in `screens.json`, and read again when the topics change. The others stay where they are.
+- Its `screens` are the screenshots that belong to it: those of the sizes given (and with `selections`, the parts of a screen, of any size; the other screens of a shot, « (2) », stay out), taken since a day, are read by `tesseract` on the server, never by a model (a full screen shows anything), and join the topic with one `strong` word or two `weak` ones. They keep their names. They wait `min_age_hours` first, for a programme that watches the screenshots folder. 25 per pass; what was read is kept in `screens.json`, and read again when the topics change. The others stay where they are.
 
 Add the topic's folder to the settings' `paquets` to keep the review below out of it.
 
