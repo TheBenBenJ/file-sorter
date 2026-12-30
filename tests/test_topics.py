@@ -36,7 +36,7 @@ os.environ["FILE_SORTER_CLEANUP"] = "off"
 sys.path.insert(0, str(CODE))
 sys.argv.append("--decide")  # the server's role, read when the modules load
 
-from sorter import activity, config, files, kept, models, runner, screens  # noqa: E402
+from sorter import activity, config, files, kept, models, moves, runner, screens  # noqa: E402
 
 sys.argv.remove("--decide")
 activity.PATH = None
@@ -276,6 +276,58 @@ class TestScreens(Sandbox):
         action = files.make_action("ranger", str(source), cible=target)
         with self.assertRaises(ValueError):
             runner.apply_action(action, [], [])
+
+
+class TestMoves(Sandbox):
+    """moves.json: what the owner corrects by hand."""
+
+    def ask(self, *wanted: tuple[str, str]) -> None:
+        path = CODE / "moves.json"
+        path.write_text(json.dumps({"moves": [{"from": source, "to": target} for source, target in wanted]}))
+        self.addCleanup(path.unlink, missing_ok=True)
+
+    def test_the_mac_renames_once_whatever_the_spelling(self) -> None:
+        source = write(STAMPS / unicodedata.normalize("NFD", "L\u2019été.pdf"))
+        self.ask(("70 Loisirs/Timbres/L'été.pdf", "30 Santé/Neuf/1900-01-02 Série.pdf"))
+        self.decide({})
+        self.decide({})
+        (action,) = self.plan()
+        # Linux compares bytes where the Mac does not: the real spelling stands for what the Mac would open
+        source.rename(ICLOUD / action["source"]["chemin"])
+        self.addCleanup(shutil.rmtree, ICLOUD / "30 Santé/Neuf")
+        self.assertEqual(runner.apply_action(action, [], []), "ok")
+        self.assertTrue((ICLOUD / "30 Santé/Neuf/1900-01-02 Série.pdf").is_file())
+
+    def test_never_over_another_file(self) -> None:
+        write(STAMPS / "a.pdf", "un")
+        write(STAMPS / "b.pdf", "deux")
+        self.ask(("70 Loisirs/Timbres/a.pdf", "70 Loisirs/Timbres/b.pdf"))
+        self.decide({})
+        (action,) = self.plan()
+        with self.assertRaises(ValueError):
+            runner.apply_action(action, [], [])
+        self.assertEqual((STAMPS / "b.pdf").read_text(), "deux")
+
+    def test_only_between_theme_folders(self) -> None:
+        write(STAMPS / "a.pdf")
+        write(INBOX / "b.pdf")
+        inside, inbox = "70 Loisirs/Timbres/a.pdf", "00 À trier/b.pdf"
+        self.ask((inside, "00 À trier/a.pdf"), (inbox, "30 Santé/b.pdf"), (inside, "30 Santé/../a.pdf"))
+        found, _ = moves.due()
+        self.assertEqual(found, [])
+        for source, target in ((inside, "00 À trier/a.pdf"), (inbox, "30 Santé/b.pdf")):
+            path = str(ICLOUD / source)
+            action = files.make_action("deplacer", path, cible={"racine": "icloud", "chemin": target})
+            with self.assertRaises(ValueError):
+                runner.apply_action(action, [], [])
+
+    def test_a_missing_source_is_said_once(self) -> None:
+        self.ask(("70 Loisirs/Timbres/absent.pdf", "30 Santé/absent.pdf"))
+        said: list[str] = []
+        self.patch(moves, "log", said.append)
+        self.decide({})
+        self.decide({})
+        self.assertEqual(said, ["ERREUR  moves: 70 Loisirs/Timbres/absent.pdf not found"])
 
 
 if __name__ == "__main__":

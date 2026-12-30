@@ -12,6 +12,7 @@ from sorter.models import usage_limit
 
 MAC_DONE = {
     "ranger": "rangé par le Mac",
+    "deplacer": "déplacé par le Mac",
     "doublon": "doublon jeté par le Mac",
     "vers_a_trier": "mis à trier par le Mac",
     "deposer": "déposé par le Mac",
@@ -20,6 +21,7 @@ MAC_DONE = {
 }
 MAC_VERB = {
     "ranger": "le ranger",
+    "deplacer": "le déplacer",
     "doublon": "le mettre à la Corbeille",
     "vers_a_trier": "le mettre dans 00 À trier",
     "deposer": "l'écrire",

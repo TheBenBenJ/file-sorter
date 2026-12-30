@@ -15,7 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sorter.config import ICLOUD, SCREENS_SEEN, TOPICS, log, nfc, read_json, write_json
+from sorter.config import SCREENS_SEEN, TOPICS, log, nfc, read_json, write_json
+from sorter.moves import real_path
 from sorter.topics import Screens, Topic, with_screens
 
 PASS_SCREENS = 25  # read in one pass: about three seconds each
@@ -88,19 +89,11 @@ def read_text(path: str) -> str:
     return done.stdout
 
 
-def _same_name(name: str) -> str:
-    """A folder name as people read it: the Mac decomposes accents and may curl apostrophes, Linux compares bytes."""
-    return nfc(name).replace("\u2019", "'")
-
-
 def source_folder(source: str) -> str:
     """The real path of a topic's screenshots folder. One that is missing is said: silence would look like no match."""
-    path = ICLOUD
-    for wanted in source.split("/"):
-        real = next((name for name in os.listdir(path) if _same_name(name) == _same_name(wanted)), None)
-        if real is None:
-            raise FileNotFoundError(f"no folder « {source} » in iCloud")
-        path = os.path.join(path, real)
+    path = real_path(source)
+    if path is None:
+        raise FileNotFoundError(f"no folder « {source} » in iCloud")
     return path
 
 

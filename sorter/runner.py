@@ -15,7 +15,7 @@ from datetime import datetime
 from types import FrameType
 from typing import Any
 
-from sorter import activity, screens
+from sorter import activity, moves, screens
 from sorter.config import (
     APPLIED,
     ATTACH_INBOX,
@@ -555,6 +555,20 @@ def _plan_screens(ctx: _DecideContext) -> screens.Seen | None:
     return seen
 
 
+def _plan_moves(ctx: _DecideContext) -> set[str] | None:
+    """Plan the moves the owner asked for (moves.json); -> what to remember once the plan is written."""
+    try:
+        found, seen = moves.due()
+    except _RUNTIME_ERRORS as exc:
+        log(f"ERREUR  moves: {type(exc).__name__} {exc}")
+        return None
+    for source, move in found:
+        target = {"racine": "icloud", "chemin": nfc(move.target)}
+        ctx.actions.append(make_action("deplacer", source, cible=target, confiance=1.0, raison="demandé par toi"))
+        log(f"PLAN    {move.source}  ->  {move.target} — asked by the owner")
+    return seen
+
+
 def decide() -> None:
     """Server mode: decide inbox filing, execute Drive moves via rclone, run folder review, write plan.json."""
     lock = open(LOCK, "w")
@@ -580,8 +594,11 @@ def decide() -> None:
         if review:
             _run_review_pass(review, reviewed, bool(files), ctx)
         seen = _plan_screens(ctx)
+        asked_moves = _plan_moves(ctx)
         _persist_decide_outputs(ctx, review, results)
         ctx.kept.save()
+        if asked_moves is not None:
+            moves.remember(asked_moves)
         if seen:
             seen.save()
         if failure:
@@ -642,6 +659,11 @@ def _validate_action_source(action: dict[str, Any], src: str) -> None:
         if any(b in "/" + "/".join(top[:-1]) for b in tuple(SETTINGS.get("paquets") or ()) + (PHOTOS,)):
             raise ValueError("source dans un dossier que la relecture ne touche pas")
         return
+    if action["type"] == "deplacer":
+        paths = (action["source"], action["cible"])
+        if any(path["racine"] != "icloud" or not moves.in_theme(path["chemin"]) for path in paths):
+            raise ValueError("déplacement hors des dossiers par thèmes d'iCloud")
+        return
     allowed = tuple(nfc(x) for x in (INBOX, GMAIL_INBOX, DRIVE_INBOX, ATTACH_INBOX) + CHROME_INBOXES + (DRIVE,))
     capture = action["type"] == "ranger" and nfc(relative(src)[1]).startswith(CAPTURES) and src.lower().endswith(".png")
     if nfc(inbox_of(src)) not in allowed and not capture:
@@ -686,6 +708,16 @@ def _apply_ranger(action: dict[str, Any], src: str, roots: dict[str, str], moved
         f"{prefix}{os.path.relpath(target, roots[action['cible']['racine']])}  "
         f"({action.get('confiance', 0):.2f}) — {action.get('raison', '')}"
     )
+
+
+def _apply_deplacer(action: dict[str, Any], src: str, roots: dict[str, str]) -> None:
+    """Carry out a move the owner asked for; a name already taken is an error to read, not a « (2) » to discover."""
+    target = _resolve_action_path(action["cible"], roots)
+    if os.path.exists(target) and not os.path.samefile(src, target):
+        raise ValueError("un fichier porte déjà ce nom")
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    shutil.move(src, target)
+    log(f"DÉPLACÉ {os.path.basename(src)}  ->  {action['cible']['chemin']}")
 
 
 def _apply_archiver(action: dict[str, Any], src: str, roots: dict[str, str]) -> None:
@@ -750,6 +782,8 @@ def apply_action(action: dict[str, Any], moved: list[str], kept: list[str]) -> s
         log(f"GARDÉ   {name}  -> 00 À trier (server's decision)")
     elif kind == "ranger":
         _apply_ranger(action, src, roots, moved)
+    elif kind == "deplacer":
+        _apply_deplacer(action, src, roots)
     elif kind == "archiver":
         _apply_archiver(action, src, roots)
     elif kind == "supprimer":
