@@ -105,7 +105,7 @@ def source_folder(source: str) -> str:
 
 
 def _to_read(screens: Screens, seen: Seen) -> list[tuple[str, str]]:
-    """(path, name|size) of the screenshots old enough and not read yet; those of another size count as read.
+    """(path, name|size) of the screenshots old enough, of a size the topic names, not read yet.
 
     Says how many are in each case when that changes: a folder where nothing is ever read must explain itself."""
     folder = source_folder(screens.source)
@@ -118,12 +118,12 @@ def _to_read(screens: Screens, seen: Seen) -> list[tuple[str, str]]:
         if name.startswith(".") or not os.path.isfile(path):
             continue
         key = f"{nfc(name)}|{os.path.getsize(path)}"
-        case = "seen" if key in seen.names else _case(path, screens, since, latest)
+        case = _case(path, screens, since, latest)
+        if case == "to read" and key in seen.names:
+            case = "read"
         census[case] += 1
         if case == "to read":
             ready.append((path, key))
-        elif case == "another size":
-            seen.names.add(key)
     said = ", ".join(f"{count} {case}" for case, count in sorted(census.items())) or "empty folder"
     if said != seen.census.get(screens.source):
         seen.census[screens.source] = said
@@ -132,7 +132,7 @@ def _to_read(screens: Screens, seen: Seen) -> list[tuple[str, str]]:
 
 
 def _case(path: str, screens: Screens, since: float, latest: float) -> str:
-    """Why a screenshot not seen yet is read or not, in the journal's words."""
+    """Why a screenshot is to read or not, in the journal's words; a size left out is named, for topics.json."""
     if not path.lower().endswith(".png"):
         return "not PNG"
     taken = taken_at(path)
@@ -140,7 +140,10 @@ def _case(path: str, screens: Screens, since: float, latest: float) -> str:
         return "too old"
     if taken > latest:
         return "too recent"
-    return "to read" if png_size(path) in screens.sizes else "another size"
+    size = png_size(path)
+    if size is None:
+        return "not PNG"
+    return "to read" if size in screens.sizes else f"of {size[0]}x{size[1]}"
 
 
 def _words(path: str, screens: Screens, read: Callable[[str], str]) -> str | None:

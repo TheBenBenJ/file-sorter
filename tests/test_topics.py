@@ -227,13 +227,7 @@ class TestScreens(Sandbox):
         self.patch(screens, "log", said.append)
         for _ in range(3):
             self.look({})
-        self.assertEqual(
-            said,
-            [
-                "screens: 1 another size, 1 not PNG, 1 too old, 1 too recent",
-                "screens: 1 not PNG, 1 seen, 1 too old, 1 too recent",
-            ],
-        )
+        self.assertEqual(said, ["screens: 1 not PNG, 1 of 1920x1080, 1 too old, 1 too recent"])
 
     def test_the_folder_as_the_mac_spells_it(self) -> None:
         """Decomposed accents and a curly apostrophe: the same folder for a person, another one for Linux."""
