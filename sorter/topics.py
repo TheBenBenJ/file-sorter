@@ -111,6 +111,7 @@ class TopicTable:
                 else ""
             )
             lines.append(f'- "{topic.folder}" : {topic.rules}{tag}')
+        lines.append("Un document qui ne parle pas d'un de ces sujets n'y va pas : il suit les règles ordinaires.")
         return "\n".join(lines) + "\n"
 
 
