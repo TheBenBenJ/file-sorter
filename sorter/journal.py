@@ -37,12 +37,12 @@ DRIVE_WHAT = {
 DOWNLOADS_LOGGED = os.path.join(DATA, "downloads-logged.json")
 
 
-def kept_why(conf: float, answer: dict[str, Any]) -> str:
+def kept_why(conf: float, answer: dict[str, Any], needed: float = THRESHOLD) -> str:
     """Format the reason a file stays where it is for activity.jsonl."""
     if answer.get("_copy"):
         why = "pièce jointe sans nouveau nom proposé : sans doute la copie d'un autre document"
-    elif conf < THRESHOLD:
-        why = f"pas assez sûr ({round(conf * 100)} %, il faut {round(THRESHOLD * 100)} %)"
+    elif conf < needed:
+        why = f"pas assez sûr ({round(conf * 100)} %, il faut {round(needed * 100)} %)"
     else:
         why = "dossier proposé hors de l'arborescence"
     proposed = answer.get("destination")

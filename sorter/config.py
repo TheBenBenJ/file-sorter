@@ -12,7 +12,7 @@ import unicodedata
 from datetime import datetime
 from typing import Any
 
-from sorter import activity
+from sorter import activity, topics
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -112,6 +112,8 @@ MAX_SIZE = int(os.environ.get("FILE_SORTER_DOWNLOADS_MAX_MB", "50")) * 1024 * 10
 LOG = os.path.join(HOME, "Library/Logs/file-sorter.log") if MAC else None
 LOCK = os.path.join(DATA, "sort.lock")
 KEPT = os.path.join(DATA, "kept.json")
+KEPT_AGAIN = os.path.join(DATA, "kept-again.json")
+SCREENS_SEEN = os.path.join(DATA, "screens.json")
 PLAN = os.path.join(DATA, "plan.json")
 RESULTS = os.path.join(DATA, "results.json")
 APPLIED = os.path.join(DATA, "applied.json")
@@ -143,11 +145,14 @@ LOCAL_AI = {"engine": "local", "model": LOCAL_MODEL}
 
 MIN_AGE = int(os.environ.get("FILE_SORTER_MIN_AGE", "60"))
 MAX_FILES = 15
+MAX_AGAIN = 10  # kept files asked again in one pass, after the new ones
+MAX_FOLDER = 20  # files of a folder dropped whole into "00 À trier"
 THRESHOLD = 0.7
 DRY = "--dry-run" in sys.argv
 
 CLEANUP = {"on": "on", "off": "off"}.get(os.environ.get("FILE_SORTER_CLEANUP", ""), "trial")
 ARCHIVES = SETTINGS.get("archives") or "90 Archives"
+CAPTURES = "80 Images/Captures"  # the screenshots' folder starts so; its files keep their names
 ARCHIVE_NAME = re.compile(r"\d\d Archives?", re.I)
 THEME = re.compile(r"\d\d ")
 REVIEW = os.path.join(DATA, "review.json")
@@ -212,6 +217,7 @@ with open(os.path.join(HERE, "convention.md"), encoding="utf-8") as _f:
     CONVENTION = _f.read()
 with open(os.path.join(HERE, "rules.md"), encoding="utf-8") as _f:
     RULES = _f.read().strip()
+TOPICS = topics.load(os.path.join(HERE, "topics.json"))
 _review_owner_path = os.path.join(HERE, "review-rules.md")
 if os.path.isfile(_review_owner_path):
     with open(_review_owner_path, encoding="utf-8") as _f:

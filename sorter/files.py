@@ -9,6 +9,7 @@ import subprocess
 import time
 import zipfile
 import zlib
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable
 from typing import Any
 
@@ -17,12 +18,16 @@ from sorter.config import (
     DOCUMENTS,
     DOWNLOADS,
     DRIVE,
+    DRIVE_INBOX,
     DRY,
     HOME,
     ICLOUD,
+    INBOX,
     KEPT,
     MAC,
+    MAX_AGAIN,
     MAX_FILES,
+    MAX_FOLDER,
     MAX_SIZE,
     MIN_AGE,
     PARTIAL_EXT,
@@ -102,24 +107,59 @@ def save_kept(path: str, signature: str | None = None) -> None:
         json.dump(sorted(kept), handle, ensure_ascii=False, indent=0)
 
 
-def pending(sources: Iterable[str], skip: Callable[[str], bool] = lambda p: False) -> list[str]:
-    """Collect up to MAX_FILES ready files across sources in priority order."""
+def inbox_of(path: str) -> str:
+    """The inbox a file waits in, whether it lies there or in a folder dropped there."""
+    folder = os.path.dirname(path)
+    above = os.path.dirname(folder)
+    return above if nfc(above) in (nfc(INBOX), nfc(DRIVE_INBOX)) else folder
+
+
+def _folder_files(folder: str) -> list[str]:
+    """The files of a folder dropped into "00 À trier" (« transfer-… », a few photos): only documents, few of them,
+    none still arriving, no folder inside. Anything else is a folder the owner put there for himself: left alone."""
+    name = os.path.basename(folder)
+    if name.startswith(".") or name.lower().endswith(DOCUMENTS) or not os.path.isdir(folder):
+        return []
+    names = sorted(n for n in os.listdir(folder) if not n.startswith("."))
+    paths = [os.path.join(folder, n) for n in names]
+    if len(paths) > MAX_FOLDER or not all(p.lower().endswith(DOCUMENTS) and os.path.isfile(p) for p in paths):
+        return []
+    recent = time.time() - MIN_AGE
+    return paths if all(max(os.stat(p).st_mtime, os.stat(p).st_ctime) < recent for p in paths) else []
+
+
+def _entries(src: str) -> list[str]:
+    """What waits in an inbox, relative to it: its own files first, then those of the folders dropped there."""
+    names = sorted(os.listdir(src)) if os.path.isdir(src) else []
+    if src not in (INBOX, DRIVE_INBOX):
+        return names
+    return names + [os.path.relpath(p, src) for name in names for p in _folder_files(os.path.join(src, name))]
+
+
+def pending(
+    sources: Iterable[str], skip: Callable[[str], bool] = lambda p: False, again: Collection[str] = ()
+) -> list[str]:
+    """Collect up to MAX_FILES ready files across sources in priority order; then, in the room left, kept files whose
+    signature is in `again`."""
     now = time.time()
     kept = load_kept()
-    files = []
+    files: list[str] = []
+    once_more: list[str] = []
     for src in sources:
         try:
-            entries = sorted(os.listdir(src)) if os.path.isdir(src) else []
+            entries = _entries(src)
         except OSError as exc:
             log(f"ATTENTE source unreadable for now: {os.path.basename(src)} ({exc.strerror})")
             UNREADABLE.append(where(src))
             continue
-        for name in entries:
-            path = os.path.join(src, name)
+        for entry in entries:
+            path, name = os.path.join(src, entry), os.path.basename(entry)
             if name.startswith(".") or name.lower().endswith(PARTIAL_EXT) or not os.path.isfile(path):
                 continue
             st = os.stat(path)
-            if now - max(st.st_mtime, st.st_ctime) < MIN_AGE or sig(path) in kept or skip(path):
+            signature = sig(path)
+            known = signature in kept
+            if now - max(st.st_mtime, st.st_ctime) < MIN_AGE or (known and signature not in again) or skip(path):
                 continue
             if src == DOWNLOADS and (st.st_size > MAX_SIZE or not name.lower().endswith(DOCUMENTS)):
                 if path not in TOO_BIG and st.st_size > MAX_SIZE and name.lower().endswith(DOCUMENTS):
@@ -131,8 +171,9 @@ def pending(sources: Iterable[str], skip: Callable[[str], bool] = lambda p: Fals
                 src in CHROME_INBOXES and not name.lower().endswith(DOCUMENTS)
             ):
                 continue
-            files.append(path)
-    return files[:MAX_FILES]
+            (once_more if known else files).append(path)
+    files = files[:MAX_FILES]
+    return files + once_more[: min(MAX_AGAIN, MAX_FILES - len(files))]
 
 
 def extract(path: str) -> str | None:
@@ -229,19 +270,25 @@ def to_trash(path: str) -> None:
 
 def dedupe(files: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
     """Split inbox files into (unique files to keep, [(duplicate, iCloud-relative original)])."""
-    sizes = {os.path.getsize(p) for p in files}
+    waiting = Counter(os.path.getsize(p) for p in files)
+    sizes, filed_sizes = set(waiting), set()
     known: dict[str, str] = {}
     for root, dirs, names in os.walk(ICLOUD):
         dirs[:] = [d for d in dirs if not d.startswith(".") and not d.startswith("00 ")]
         for name in names:
             candidate = os.path.join(root, name)
             if not name.startswith(".") and os.path.getsize(candidate) in sizes and materialize(candidate, 30):
+                filed_sizes.add(os.path.getsize(candidate))
                 try:
                     known.setdefault(sha(candidate), candidate)
                 except OSError:
                     pass
     keep, duplicates = [], []
     for path in sorted(files, key=lambda x: (bool(re.search(r"\(\d+\)", x)), len(x))):
+        size = os.path.getsize(path)
+        if size not in filed_sizes and waiting[size] == 1:  # nothing of that size: no need to read it whole
+            keep.append(path)
+            continue
         digest = sha(path)
         if digest in known:
             duplicates.append((path, os.path.relpath(known[digest], ICLOUD)))

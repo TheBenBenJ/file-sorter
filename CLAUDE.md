@@ -21,6 +21,7 @@ Automatic filing and review of personal documents across iCloud Drive and Google
    python3 -m py_compile sort.py sorter/*.py tests/test_*.py
    python3 -I tests/test_models_and_files.py
    python3 -I tests/test_sorter.py   # full sandbox suite (runs in Linux CI)
+   python3 -I tests/test_topics.py
    ```
 6. **Use a pull request for every development** (Benjamin, 15/12/2026): run the checks, push a dedicated branch and open a PR. Record the ticket and checks, merge after applicable CI passes without waiting for human approval, then verify deployment. Never push directly to `main` or `production`.
 

@@ -20,6 +20,7 @@ from sorter.config import (
     AGY_AI,
     AGY_MODEL,
     ATTACH_INBOX,
+    CAPTURES,
     CHROME_INBOXES,
     CLAUDE,
     CLAUDE_AI,
@@ -45,6 +46,7 @@ from sorter.config import (
     SETTINGS,
     SHADOW,
     THRESHOLD,
+    TOPICS,
     folders,
     log,
     nfc,
@@ -140,7 +142,7 @@ trimestres T1=jan-mars, T2=avr-juin, T3=juil-sept, T4=oct-déc).
 (null uniquement si le nom actuel la respecte déjà exactement).
 
 {CONVENTION}
-{confidence}
+{TOPICS.prompt()}{confidence}
 - "raison" : une phrase courte.
 - Le champ "fichier" doit reprendre EXACTEMENT le nom donné après "###". Réponds pour CHAQUE fichier.
 
@@ -584,15 +586,15 @@ def outcome(
         if isinstance(raw_conf, (int, float)) and not isinstance(raw_conf, bool) and 0 <= raw_conf <= 1
         else 0.0
     )
-    if not dest or conf < THRESHOLD:
+    if not dest or conf < TOPICS.threshold(dest, THRESHOLD):
         return src, None, name, conf, answer
     new = name
-    keeps_name = dest.startswith("80 Images/Photos") or dest.startswith("80 Images/Captures")
+    keeps_name = dest.startswith("80 Images/Photos") or dest.startswith(CAPTURES)
     if answer.get("nouveau_nom") and not keeps_name:
         new = clean_name(str(answer["nouveau_nom"]), name)
     if new == name and not keeps_name and os.path.dirname(src) == ATTACH_INBOX:
         return src, None, name, conf, {**answer, "_copy": True}
-    return src, dest, new, conf, answer
+    return src, dest, TOPICS.untagged(new), conf, answer
 
 
 def described(res: tuple[str, str | None, str, float, dict[str, Any]]) -> str:

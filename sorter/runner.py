@@ -15,10 +15,11 @@ from datetime import datetime
 from types import FrameType
 from typing import Any
 
-from sorter import activity
+from sorter import activity, screens
 from sorter.config import (
     APPLIED,
     ATTACH_INBOX,
+    CAPTURES,
     CHROME_INBOXES,
     CLEANUP,
     DATA,
@@ -49,6 +50,8 @@ from sorter.config import (
     ROLE,
     SETTINGS,
     THEME,
+    THRESHOLD,
+    TOPICS,
     UNREADABLE,
     archive_of,
     is_archive,
@@ -61,6 +64,7 @@ from sorter.config import (
 from sorter.drive import DriveError, drive_move, rclone
 from sorter.files import (
     dedupe,
+    inbox_of,
     load_kept,
     make_action,
     materialize,
@@ -75,6 +79,7 @@ from sorter.files import (
     where,
 )
 from sorter.journal import DRIVE_WHAT, MAC_FINE, downloads_events, filed, kept_why, mac_event, public_reason
+from sorter.kept import KeptFiles
 from sorter.models import choose
 from sorter.review import PHOTOS, Review
 
@@ -102,10 +107,11 @@ class _DecideContext:
     later: list[tuple[Any, ...]] = field(default_factory=list)
     in_drive: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
+    kept: KeptFiles = field(default_factory=KeptFiles.load)
 
     def server_side(self, path: str) -> bool:
         """Return True if the server can act directly on `path` inside Google Drive."""
-        return bool(DRIVE_RCLONE) and os.path.dirname(path) in DRIVE_INBOXES
+        return bool(DRIVE_RCLONE) and inbox_of(path) in DRIVE_INBOXES
 
     def by_server(self, path: str, what: str, act: Callable[[], str]) -> str | None:
         """Execute a server-side Drive operation via rclone, logging failures without raising."""
@@ -114,6 +120,7 @@ class _DecideContext:
             result = act()
             self.done["|".join(relative(path))] = [f"ok (serveur) : {result}", time.time()]
             self.in_drive.append(path)
+            _drop_emptied_in_drive(path)
             return result
         except DriveError as exc:
             self.failures.append(os.path.basename(path))
@@ -125,6 +132,17 @@ class _DecideContext:
                 detail=f"{DRIVE_WHAT.get(what, what)} impossible, nouvel essai au prochain passage : {exc}",
             )
             return None
+
+
+def _drop_emptied_in_drive(path: str) -> None:
+    """The folder dropped into the Drive's "00 À trier" goes with its last file; rclone refuses to remove a full one."""
+    folder = os.path.dirname(path)
+    if folder == inbox_of(path) or not DRIVE_RCLONE:
+        return
+    try:
+        rclone("rmdir", DRIVE_RCLONE + os.path.relpath(folder, DRIVE))
+    except DriveError:
+        pass  # files are left in it: a later pass empties it
 
 
 def audit() -> None:
@@ -313,7 +331,7 @@ def _handle_kept_choice(src: str, conf: float, answer: dict[str, Any], ai: dict[
     """Leave a doubtful file in place or relocate it into Drive 00 À trier."""
     name, origin = os.path.basename(src), where(os.path.dirname(src))
     signature = sig(src)
-    why = kept_why(conf, answer)
+    why = kept_why(conf, answer, TOPICS.threshold(str(answer.get("destination") or ""), THRESHOLD))
     if os.path.dirname(src) in (GMAIL_INBOX,) + CHROME_INBOXES + (DRIVE,):
         if ctx.server_side(src):
             inbox_rel = os.path.relpath(DRIVE_INBOX, DRIVE)
@@ -346,7 +364,7 @@ def _handle_kept_choice(src: str, conf: float, answer: dict[str, Any], ai: dict[
                     },
                 )
             )
-    else:
+    elif signature not in load_kept():  # one asked again and still doubtful is no news
         activity.log("gardé", name, src=origin, detail=why, **ai)
     save_kept(src, signature)
     log(f"GARDÉ   {name}  (confidence {conf:.2f}, proposed: {answer.get('destination')}) — {answer.get('raison')}")
@@ -447,17 +465,34 @@ def _persist_decide_outputs(ctx: _DecideContext, review: Review | None, results:
         activity.log(act_name, obj, **fields)
 
 
+def _kept_duplicates(sources: tuple[str, ...], skip: Callable[[str], bool]) -> list[tuple[str, str]]:
+    """The kept files whose twin was filed since they were left there. Bytes only, no model is asked."""
+    kept = load_kept()
+    folders = [folder for folder in sources if os.path.isdir(folder) and folder != DRIVE]
+    paths = [os.path.join(folder, name) for folder in folders for name in sorted(os.listdir(folder))]
+    left = [p for p in paths if os.path.isfile(p) and sig(p) in kept and not skip(p)]
+    return dedupe(left)[1] if left else []
+
+
 def _collect_inbox_files(ctx: _DecideContext) -> list[str]:
     """Scan inboxes, remove byte-identical duplicates, report inbox health, and return files to classify."""
     planned = {f"{a['source']['racine']}|{a['source']['chemin']}" for a in ctx.actions} | set(ctx.done)
-    files = pending(
-        (GMAIL_INBOX, DRIVE_INBOX) + CHROME_INBOXES + (DRIVE, INBOX, ATTACH_INBOX),
-        skip=lambda p: "|".join(relative(p)) in planned,
-    )
+    sources = (GMAIL_INBOX, DRIVE_INBOX) + CHROME_INBOXES + (DRIVE, INBOX, ATTACH_INBOX)
+
+    def skip(path: str) -> bool:
+        return "|".join(relative(path)) in planned
+
+    files = pending(sources, skip, ctx.kept.again)
     found = bool(files)
     duplicates: list[tuple[str, str]] = []
     if files:
         files, duplicates = dedupe(files)
+    elif ctx.kept.comparison_due() and not UNREADABLE:
+        duplicates = _kept_duplicates(sources, skip)
+        ctx.kept.compared_at = time.time()
+    ctx.kept.asked(path for path, _ in duplicates)
+    if not found and not UNREADABLE:
+        ctx.kept.again.clear()  # the signatures left are of files gone since
     REPORT.set(
         "inboxes",
         *(
@@ -490,8 +525,34 @@ def _classify_inbox_files(files: list[str], ctx: _DecideContext) -> Exception | 
             else ("ok",)
         ),
     )
+    if not failure:  # signatures are read before the files move
+        ctx.kept.asked(files)
     _handle_filing_choices(choices, ctx)
     return failure
+
+
+def _plan_screens(ctx: _DecideContext) -> screens.Seen | None:
+    """Plan the move of the screenshots a topic recognises; a failure here never stops the sorting."""
+    try:
+        found, seen = screens.look()
+    except _RUNTIME_ERRORS as exc:
+        log(f"ERREUR  screens: {type(exc).__name__} {exc}")
+        return None
+    for screen in found:
+        name = nfc(os.path.basename(screen.path))
+        target = {"racine": "icloud", "chemin": f"{screen.into}/{name}"}
+        reason = f"« {screen.words} » lu sur la capture"
+        ctx.actions.append(make_action("ranger", screen.path, cible=target, confiance=1.0, raison=reason))
+        log(f"PLAN    {name}  ->  {target['chemin']} — {reason}")
+        ctx.later += filed(
+            name,
+            where(os.path.dirname(screen.path)),
+            place("icloud", target["chemin"]),
+            {"raison": reason},
+            {},
+            "le Mac la range à son prochain passage",
+        )
+    return seen
 
 
 def decide() -> None:
@@ -518,7 +579,11 @@ def decide() -> None:
         failure = _classify_inbox_files(files, ctx)
         if review:
             _run_review_pass(review, reviewed, bool(files), ctx)
+        seen = _plan_screens(ctx)
         _persist_decide_outputs(ctx, review, results)
+        ctx.kept.save()
+        if seen:
+            seen.save()
         if failure:
             REPORT.running("decide")
             raise failure
@@ -578,8 +643,19 @@ def _validate_action_source(action: dict[str, Any], src: str) -> None:
             raise ValueError("source dans un dossier que la relecture ne touche pas")
         return
     allowed = tuple(nfc(x) for x in (INBOX, GMAIL_INBOX, DRIVE_INBOX, ATTACH_INBOX) + CHROME_INBOXES + (DRIVE,))
-    if nfc(os.path.dirname(src)) not in allowed:
+    capture = action["type"] == "ranger" and nfc(relative(src)[1]).startswith(CAPTURES) and src.lower().endswith(".png")
+    if nfc(inbox_of(src)) not in allowed and not capture:
         raise ValueError("source hors des boîtes d'arrivée")
+
+
+def _drop_emptied(folder: str) -> None:
+    """Remove a folder dropped into "00 À trier" once its last file left it."""
+    if nfc(os.path.dirname(folder)) not in (nfc(INBOX), nfc(DRIVE_INBOX)):
+        return
+    if any(name != ".DS_Store" for name in os.listdir(folder)):
+        return
+    shutil.rmtree(folder)
+    log(f"VIDÉ    {os.path.basename(folder)} (empty folder removed)")
 
 
 def _apply_deposit(action: dict[str, Any], roots: dict[str, str], moved: list[str]) -> str:
@@ -680,6 +756,7 @@ def apply_action(action: dict[str, Any], moved: list[str], kept: list[str]) -> s
         _apply_supprimer(action, src, roots)
     else:
         raise ValueError(f"action inconnue : {kind}")
+    _drop_emptied(os.path.dirname(src))
     return "ok"
 
 
