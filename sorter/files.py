@@ -140,7 +140,7 @@ def pending(
     sources: Iterable[str], skip: Callable[[str], bool] = lambda p: False, again: Collection[str] = ()
 ) -> list[str]:
     """Collect up to MAX_FILES ready files across sources in priority order; then, in the room left, kept files whose
-    signature is in `again`."""
+    signature is in `again`, the latest dates first: what arrived this week matters more than a pile of ten years."""
     now = time.time()
     kept = load_kept()
     files: list[str] = []
@@ -173,6 +173,7 @@ def pending(
                 continue
             (once_more if known else files).append(path)
     files = files[:MAX_FILES]
+    once_more.sort(key=os.path.basename, reverse=True)
     return files + once_more[: min(MAX_AGAIN, MAX_FILES - len(files))]
 
 

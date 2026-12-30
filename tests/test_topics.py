@@ -124,7 +124,7 @@ class TestKeptFiles(Sandbox):
         self.assertEqual(self.decide(doubt), ["doute.pdf"])
         self.assertEqual(self.decide(doubt), [])
 
-    def test_new_files_go_first(self) -> None:
+    def test_new_files_go_first_then_the_latest_kept_ones(self) -> None:
         for i in range(12):
             write(INBOX / f"garde {i:02}.pdf", f"garde {i}")
         names = [f"garde {i:02}.pdf" for i in range(12)]
@@ -133,8 +133,8 @@ class TestKeptFiles(Sandbox):
         for name in new:
             write(INBOX / name, name)
         room = config.MAX_FILES - len(new)
-        self.assertEqual(sorted(self.decide({})), names[:room] + new)
-        self.assertEqual(sorted(self.decide({})), names[room : 2 * room] + new)
+        self.assertEqual(sorted(self.decide({})), names[-room:] + new)
+        self.assertEqual(sorted(self.decide({})), names[-2 * room : -room] + new)
 
     def test_a_failing_model_leaves_the_kept_files_to_ask(self) -> None:
         write(INBOX / "doute.pdf")
@@ -217,6 +217,23 @@ class TestScreens(Sandbox):
         write(SCREENS / f"Capture {recent}.png", png(2560, 1440))
         write(SCREENS / "Capture 2025-12-31 23.00.00.png", png(2560, 1440))
         self.assertEqual(self.look({}), [])
+
+    def test_the_journal_says_once_why_nothing_is_read(self) -> None:
+        write(SCREENS / f"Capture {STAMP} (2).png", png(1920, 1080))
+        write(SCREENS / "Capture 2025-12-31 23.00.00.png", png(2560, 1440))
+        write(SCREENS / f"Capture {time.strftime('%Y-%m-%d %H.%M.%S')}.png", png(2560, 1440))
+        write(SCREENS / f"Capture {STAMP}.jpg")
+        said: list[str] = []
+        self.patch(screens, "log", said.append)
+        for _ in range(3):
+            self.look({})
+        self.assertEqual(
+            said,
+            [
+                "screens: 1 another size, 1 not PNG, 1 too old, 1 too recent",
+                "screens: 1 not PNG, 1 seen, 1 too old, 1 too recent",
+            ],
+        )
 
     def test_the_folder_as_the_mac_spells_it(self) -> None:
         """Decomposed accents and a curly apostrophe: the same folder for a person, another one for Linux."""

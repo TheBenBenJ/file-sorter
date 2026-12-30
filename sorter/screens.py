@@ -10,7 +10,8 @@ import re
 import struct
 import subprocess
 import time
-from collections.abc import Callable, Iterator
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -39,14 +40,17 @@ class Seen:
     """The screenshots already read under the present topics (screens.json)."""
 
     names: set[str] = field(default_factory=set)
+    census: dict[str, str] = field(default_factory=dict)  # what the journal last said of each folder
 
     @classmethod
     def load(cls) -> Seen:
         raw = read_json(SCREENS_SEEN, {})
-        return cls(set(raw.get("seen", [])) if raw.get("topics") == TOPICS.fingerprint else set())
+        return (
+            cls(set(raw.get("seen", [])), raw.get("census", {})) if raw.get("topics") == TOPICS.fingerprint else cls()
+        )
 
     def save(self) -> None:
-        write_json(SCREENS_SEEN, {"topics": TOPICS.fingerprint, "seen": sorted(self.names)})
+        write_json(SCREENS_SEEN, {"topics": TOPICS.fingerprint, "seen": sorted(self.names), "census": self.census})
 
 
 def png_size(path: str) -> tuple[int, int] | None:
@@ -100,25 +104,43 @@ def source_folder(source: str) -> str:
     return path
 
 
-def _to_read(screens: Screens, seen: Seen) -> Iterator[tuple[str, str]]:
-    """(path, name|size) of the screenshots old enough and not read yet; those of another size count as read."""
-    folder, other_sizes = source_folder(screens.source), 0
+def _to_read(screens: Screens, seen: Seen) -> list[tuple[str, str]]:
+    """(path, name|size) of the screenshots old enough and not read yet; those of another size count as read.
+
+    Says how many are in each case when that changes: a folder where nothing is ever read must explain itself."""
+    folder = source_folder(screens.source)
     since = datetime.fromisoformat(screens.since).timestamp()
     latest = time.time() - screens.min_age_hours * 3600
+    ready: list[tuple[str, str]] = []
+    census: Counter[str] = Counter()
     for name in sorted(os.listdir(folder)):
         path = os.path.join(folder, name)
-        if name.startswith(".") or not name.lower().endswith(".png") or not os.path.isfile(path):
+        if name.startswith(".") or not os.path.isfile(path):
             continue
         key = f"{nfc(name)}|{os.path.getsize(path)}"
-        if key in seen.names or not since <= taken_at(path) <= latest:
-            continue
-        if png_size(path) in screens.sizes:
-            yield path, key
-        else:
+        case = "seen" if key in seen.names else _case(path, screens, since, latest)
+        census[case] += 1
+        if case == "to read":
+            ready.append((path, key))
+        elif case == "another size":
             seen.names.add(key)
-            other_sizes += 1
-    if other_sizes:
-        log(f"screens: {other_sizes} of another size left alone")
+    said = ", ".join(f"{count} {case}" for case, count in sorted(census.items())) or "empty folder"
+    if said != seen.census.get(screens.source):
+        seen.census[screens.source] = said
+        log(f"screens: {said}")
+    return ready
+
+
+def _case(path: str, screens: Screens, since: float, latest: float) -> str:
+    """Why a screenshot not seen yet is read or not, in the journal's words."""
+    if not path.lower().endswith(".png"):
+        return "not PNG"
+    taken = taken_at(path)
+    if taken < since:
+        return "too old"
+    if taken > latest:
+        return "too recent"
+    return "to read" if png_size(path) in screens.sizes else "another size"
 
 
 def _words(path: str, screens: Screens, read: Callable[[str], str]) -> str | None:
